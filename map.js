@@ -43,8 +43,17 @@ export async function loadMapContours({ force = false } = {}) {
     `&outFields=DEPTH&returnGeometry=true&outSR=4326&f=geojson` +
     `&maxAllowableOffset=0.0015&resultRecordCount=2000`;
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`map service ${res.status}`);
+  let res;
+  try {
+    res = await fetch(url);
+  } catch (err) {
+    // A fetch that rejects rather than returning a status is almost always the
+    // browser blocking a cross-origin request, not the network being down.
+    const e = new Error('blocked-or-offline');
+    e.detail = err.message;
+    throw e;
+  }
+  if (!res.ok) { const e = new Error(`service returned ${res.status}`); e.detail = res.statusText; throw e; }
   const json = await res.json();
 
   const lines = [];
@@ -85,6 +94,24 @@ function projector(box) {
   };
 }
 
+/**
+ * Frame the map on the things being shown.
+ *
+ * With contours we can use the fixed island box. Without them the map is
+ * relative — launch site and marks — so it should frame those tightly instead
+ * of leaving them clustered in a corner of an empty rectangle.
+ */
+function boxFor(spots, site) {
+  const lats = spots.map((s) => s.lat), lons = spots.map((s) => s.lon);
+  if (site) { lats.push(site.lat); lons.push(site.lon); }
+  if (!lats.length) return AOTEA_BOX;
+  const pad = 0.035;
+  return {
+    west: Math.min(...lons) - pad, east: Math.max(...lons) + pad,
+    south: Math.min(...lats) - pad, north: Math.max(...lats) + pad,
+  };
+}
+
 /** Metres per SVG unit, for the distance rings. */
 function unitsPerNm(p) {
   // 1 nm = 1/60 degree of latitude.
@@ -99,7 +126,7 @@ function unitsPerNm(p) {
  * @param opts     { site, selectedId, box }
  */
 export function mapSvg(lines, spots, opts = {}) {
-  const box = opts.box || AOTEA_BOX;
+  const box = opts.box || boxFor(spots, opts.site);
   const p = projector(box);
   const site = opts.site;
 
@@ -111,7 +138,7 @@ export function mapSvg(lines, spots, opts = {}) {
     { max: 80, stroke: 'var(--line)', w: 0.6, op: 0.6 },
     { max: 1e9, stroke: 'var(--line)', w: 0.5, op: 0.35 },
   ];
-  const paths = bands.map((b, i) => {
+  const paths = !lines?.length ? '' : bands.map((b, i) => {
     const min = i === 0 ? -1 : bands[i - 1].max;
     const d = lines
       .filter((l) => l.depth > min && l.depth <= b.max)
@@ -120,6 +147,17 @@ export function mapSvg(lines, spots, opts = {}) {
       .join('');
     return d ? `<path d="${d}" fill="none" stroke="${b.stroke}" stroke-width="${b.w}" opacity="${b.op}"/>` : '';
   }).join('');
+
+  // Bearing spokes from the launch site to each mark. Without contours these
+  // carry the geography on their own: how far, and which way.
+  let spokes = '';
+  if (site) {
+    for (const sp of spots) {
+      spokes += `<line x1="${p.x(site.lon).toFixed(1)}" y1="${p.y(site.lat).toFixed(1)}"
+        x2="${p.x(sp.lon).toFixed(1)}" y2="${p.y(sp.lat).toFixed(1)}"
+        stroke="var(--line)" stroke-width="0.6" opacity="${sp.id === opts.selectedId ? '.9' : '.35'}"/>`;
+    }
+  }
 
   // Distance rings from the launch site — answers "how far is that, really".
   let rings = '';
@@ -144,8 +182,11 @@ export function mapSvg(lines, spots, opts = {}) {
         aria-label="${sp.name}, ${sp.depthM} metres">
       <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 9 : 6}"
         fill="${on ? 'var(--buff)' : 'var(--shoal)'}" stroke="var(--buff)" stroke-width="${on ? 2 : 1.2}"/>
-      ${on ? `<text x="${x.toFixed(1)}" y="${(y - 14).toFixed(1)}" fill="var(--paper)" font-size="11"
-        font-family="Georgia,serif" font-style="italic" text-anchor="middle">${sp.name}</text>` : ''}
+      ${on ? `<text x="${x.toFixed(1)}" y="${(y - 15).toFixed(1)}" fill="var(--paper)" font-size="11"
+          font-family="Georgia,serif" font-style="italic" text-anchor="middle">${sp.name}</text>
+        ${site ? (() => { const bd = bearingDistance(site, sp);
+          return `<text x="${x.toFixed(1)}" y="${(y + 20).toFixed(1)}" fill="var(--buff)" font-size="9"
+            font-family="ui-monospace,monospace" text-anchor="middle">${bd.nm.toFixed(1)} nm ${bd.compass}</text>`; })() : ''}` : ''}
     </g>`;
   }).join('');
 
@@ -153,8 +194,12 @@ export function mapSvg(lines, spots, opts = {}) {
     <path d="M0,-10 L4,6 L0,2 L-4,6 Z" fill="var(--dim)"/>
     <text y="17" fill="var(--dim)" font-size="8" font-family="ui-monospace,monospace" text-anchor="middle">N</text></g>`;
 
+  const note = lines?.length ? '' :
+    `<text x="${PAD}" y="${VH - 6}" fill="var(--dim)" font-size="8" font-family="ui-monospace,monospace"
+      opacity=".8">Relative positions — chart contours not loaded</text>`;
+
   return `<svg viewBox="0 0 ${VW} ${VH}" class="mapSvg" role="img" aria-label="Map of fishing areas around Aotea">
-    ${paths}${rings}${marks}${northArrow}</svg>`;
+    ${paths}${spokes}${rings}${marks}${northArrow}${note}</svg>`;
 }
 
 /** Bearing and distance from launch site to a spot. */

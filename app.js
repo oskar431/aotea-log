@@ -439,22 +439,35 @@ function renderAnswer(t) {
 /* ---- the map ---- */
 
 async function doLoadMap() {
-  $('mapEmpty').innerHTML = '<p class="note">Downloading chart…</p>';
+  const out = document.getElementById('mapEmpty');
+  if (out) out.textContent = 'Downloading…';
   try {
     S.mapLines = await loadMapContours();
     renderPlan();
+    flash('Chart contours added');
   } catch (err) {
-    $('mapEmpty').innerHTML =
-      `<p class="note caution">Couldn't reach the chart service (${err.message}).</p>
-       <button id="loadMap2" style="width:100%">Try again</button>`;
-    const b = document.getElementById('loadMap2'); if (b) b.onclick = doLoadMap;
+    // Say which failure it is. "Blocked" and "offline" need different responses
+    // and a generic message leaves you guessing.
+    const blocked = err.message === 'blocked-or-offline';
+    if (out) {
+      out.innerHTML = blocked
+        ? `The chart service won't allow the download from this site. The map still
+           works — it just shows relative positions rather than seabed shape.`
+        : `Chart download failed (${err.message}). The map still works without it.`;
+      out.className = 'note caution';
+    }
   }
 }
 
 function renderMap(selectedId) {
-  if (!S.mapLines) return;
   const usable = spotsForSite(S.spots, S.siteId);
-  $('mapBody').innerHTML = mapSvg(S.mapLines, usable, { site: site(), selectedId });
+  $('mapBody').innerHTML = mapSvg(S.mapLines, usable, { site: site(), selectedId })
+    + (S.mapLines ? '' : `<div style="padding:10px 12px 12px">
+        <button id="loadMap" style="width:100%">Add chart contours</button>
+        <p class="note" id="mapEmpty" style="margin:8px 0 0">Optional. Adds seabed shape when you have signal.</p>
+      </div>`);
+  const btn = document.getElementById('loadMap');
+  if (btn) btn.onclick = doLoadMap;
   $('mapBody').onclick = (e) => {
     const g = e.target.closest('[data-spot]'); if (!g) return;
     S.selectedSpotId = g.dataset.spot;
