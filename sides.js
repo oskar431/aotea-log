@@ -67,9 +67,13 @@ export function fetchOn(side, bearingDeg) {
  */
 export function sideConditions(side, wx) {
   if (!wx || wx.windSpeedKt === undefined) return null;
+  // Allow a bare {id, aspect} — the island diagram passes one — by looking the
+  // full definition up rather than silently scoring against an empty profile.
+  const full = side.fetch && Object.keys(side.fetch).length
+    ? side : (SIDES.find((x) => x.id === side.id) || side);
 
-  const windFetch = fetchOn(side, wx.windFromDeg);
-  const swellFetch = fetchOn(side, wx.swellFromDeg);
+  const windFetch = fetchOn(full, wx.windFromDeg);
+  const swellFetch = fetchOn(full, wx.swellFromDeg);
 
   const windSeaM = windSeaHeightM(wx.windSpeedKt, windFetch);
   const swellExposure = swellExposureFactor(swellFetch, wx.swellPeriodS ?? 8);
@@ -77,7 +81,7 @@ export function sideConditions(side, wx) {
   const combinedSeaM = Math.sqrt(windSeaM ** 2 + effectiveSwellM ** 2);
 
   // Is the wind blowing onto this coast or off it?
-  const delta = Math.abs((((wx.windFromDeg - side.aspect) % 360) + 540) % 360 - 180);
+  const delta = Math.abs((((wx.windFromDeg - full.aspect) % 360) + 540) % 360 - 180);
   const onshore = delta < 60;
   const offshore = delta > 120;
 

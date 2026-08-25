@@ -27,8 +27,10 @@ import {
 } from './spots.js';
 import { readChart } from './bathymetry.js';
 import { dayCurve, peakOf, scoreAt, weekOutlook, windowAround } from './outlook.js';
-import { bearingDistance, hasMapCache, loadMapContours, mapSvg } from './map.js';
+import { bearingDistance } from './map.js';
+import { islandSvg } from './island.js';
 import { rankSides, sideConditions, sideReason, spotsOnSide, SIDES } from './sides.js';
+import { shelterRose } from './rose.js';
 
 const SITES = {
   medlands: { id: 'medlands', name: 'Medlands Beach', lat: -36.2667, lon: 175.4833 },
@@ -65,7 +67,7 @@ const $ = (id) => document.getElementById(id);
 const S = {
   tab: 'Plan', siteId: 'medlands', mode: 'inshore', species: 'any',
   dayStart: null, at: null, dragging: false,
-  mapLines: null, selectedSpotId: null, showDetail: false,
+  selectedSpotId: null, showDetail: false,
   sideId: null, autoSide: true,
   spots: [], wx: null, wxMeta: null, session: null, catches: [],
   pendingSpecies: null, pendingKept: true, editingSpot: null,
@@ -88,8 +90,6 @@ async function boot() {
 
   wireUi();
   render();
-  // Bring back a previously downloaded chart without asking again.
-  try { if (await hasMapCache()) { S.mapLines = await loadMapContours(); } } catch {}
   await refreshWeather(false);
   render();
   setInterval(() => { if (S.tab === 'Log' && S.session) renderLog(); }, 20_000);
@@ -209,7 +209,6 @@ function wireUi() {
     $('detailToggle').textContent = S.showDetail ? 'Hide the detail' : 'Show the detail';
     if (S.showDetail) renderPlan();
   };
-  $('loadMap').onclick = doLoadMap;
   $('nowBtn').onclick = () => { S.dayStart = nzMidnight(Date.now()); S.at = Date.now(); renderPlan(); };
 }
 
@@ -295,27 +294,39 @@ function tideCurveSvg(coast, dayStart, win, nowT) {
 function renderSides(t) {
   const wx = weatherAt(S.wx, t);
   const ranked = rankSides(wx);
-
-  // Follow the conditions unless the angler has overridden.
   if (S.autoSide) S.sideId = ranked[0]?.side.id ?? 'east';
 
-  $('sideList').innerHTML = ranked.map(({ side, cond }) => {
-    const on = side.id === S.sideId;
-    const lv = cond ? cond.shelter.level : 2;
-    return `<button class="sideRow ${on ? 'on' : ''}" data-side="${side.id}" aria-pressed="${on}">
-      <span class="nm">${side.name}<span class="rs">${sideReason(side, cond, wx)}</span></span>
-      <span class="sea lv${lv}">${cond ? cond.combinedSeaM.toFixed(1) + ' m' : '—'}
-        <span class="lb">${cond ? cond.shelter.label : 'no forecast'}</span></span>
+  const usable = spotsForSite(S.spots, S.siteId);
+  $('islandWrap').innerHTML = islandSvg(usable, {
+    site: site(), wx, selectedSideId: S.sideId, selectedSpotId: S.selectedSpotId,
+  });
+  $('islandWrap').onclick = (e) => {
+    const c = e.target.closest('[data-side]');
+    if (c) { S.sideId = c.dataset.side; S.autoSide = false; S.selectedSpotId = null; renderPlan(); return; }
+    const m = e.target.closest('[data-spot]');
+    if (m) { S.selectedSpotId = m.dataset.spot; renderPlan(); }
+  };
+
+  const order = ['west', 'north', 'east', 'south'];
+  $('sideStrip').innerHTML = order.map((id) => {
+    const r = ranked.find((x) => x.side.id === id);
+    const on = id === S.sideId;
+    const lv = r?.cond ? r.cond.shelter.level : null;
+    return `<button data-side="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">
+      <span class="sn">${id}</span>
+      <span class="sv lv${lv ?? 2}">${r?.cond ? r.cond.combinedSeaM.toFixed(1) + 'm' : '—'}</span>
+      <span class="sl lv${lv ?? 2}">${r?.cond ? r.cond.shelter.label : 'no data'}</span>
     </button>`;
   }).join('');
-
-  $('sideList').onclick = (e) => {
+  $('sideStrip').onclick = (e) => {
     const b = e.target.closest('[data-side]'); if (!b) return;
-    S.sideId = b.dataset.side;
-    S.autoSide = false;          // you have chosen; stop moving it under you
-    S.selectedSpotId = null;
-    renderPlan();
+    S.sideId = b.dataset.side; S.autoSide = false; S.selectedSpotId = null; renderPlan();
   };
+
+  const chosen = ranked.find((x) => x.side.id === S.sideId);
+  $('sideWhy').innerHTML = chosen?.cond
+    ? `<b>${chosen.side.name}</b> — ${sideReason(chosen.side, chosen.cond, wx)}`
+    : 'No forecast yet — tap refresh while you have signal.';
 
   return ranked;
 }
@@ -351,12 +362,18 @@ function renderSpeciesStep(t) {
   if (S.species !== 'any' && !list.some((x) => x.id === S.species)) S.species = 'any';
   const chosen = S.species === 'any' ? list[0].id : S.species;
 
-  $('speciesList').innerHTML = list.slice(0, 4).map((x) => {
+  const top4 = list.slice(0, 4);
+  const maxScore = Math.max(...top4.map((x) => x.score), 0.001);
+  $('speciesList').innerHTML = top4.map((x) => {
     const on = x.id === chosen;
-    const top = x.pick.positives[0];
+    const t0 = x.pick.positives[0];
+    // Bar length is the score relative to the best on this side — comparison
+    // you can see rather than three numbers you have to hold in your head.
+    const pct = Math.max(8, Math.round((x.score / maxScore) * 100));
     return `<button class="tgtRow ${on ? 'on' : ''}" data-sp="${x.id}" aria-pressed="${on}">
+      <span class="barBg" style="width:${pct}%"></span>
       <span class="nm">${x.name}<span class="rs">best around ${clock(x.at)}${
-        top ? ' · ' + reasonText(top, tideAt(x.spot.coast, x.at).features, weatherAt(S.wx, x.at)).toLowerCase() : ''}</span></span>
+        t0 ? ' · ' + reasonText(t0, tideAt(x.spot.coast, x.at).features, weatherAt(S.wx, x.at)).toLowerCase() : ''}</span></span>
       <span class="sc">${outOfTen(x.score).toFixed(1)}</span>
     </button>`;
   }).join('');
@@ -438,42 +455,7 @@ function renderAnswer(t) {
 
 /* ---- the map ---- */
 
-async function doLoadMap() {
-  const out = document.getElementById('mapEmpty');
-  if (out) out.textContent = 'Downloading…';
-  try {
-    S.mapLines = await loadMapContours();
-    renderPlan();
-    flash('Chart contours added');
-  } catch (err) {
-    // Say which failure it is. "Blocked" and "offline" need different responses
-    // and a generic message leaves you guessing.
-    const blocked = err.message === 'blocked-or-offline';
-    if (out) {
-      out.innerHTML = blocked
-        ? `The chart service won't allow the download from this site. The map still
-           works — it just shows relative positions rather than seabed shape.`
-        : `Chart download failed (${err.message}). The map still works without it.`;
-      out.className = 'note caution';
-    }
-  }
-}
 
-function renderMap(selectedId) {
-  const usable = spotsForSite(S.spots, S.siteId);
-  $('mapBody').innerHTML = mapSvg(S.mapLines, usable, { site: site(), selectedId })
-    + (S.mapLines ? '' : `<div style="padding:10px 12px 12px">
-        <button id="loadMap" style="width:100%">Add chart contours</button>
-        <p class="note" id="mapEmpty" style="margin:8px 0 0">Optional. Adds seabed shape when you have signal.</p>
-      </div>`);
-  const btn = document.getElementById('loadMap');
-  if (btn) btn.onclick = doLoadMap;
-  $('mapBody').onclick = (e) => {
-    const g = e.target.closest('[data-spot]'); if (!g) return;
-    S.selectedSpotId = g.dataset.spot;
-    renderPlan();
-  };
-}
 
 /* ---- the day scrubber: direct manipulation beats discrete chips ---- */
 
@@ -644,7 +626,6 @@ function renderPlan() {
   renderSides(t);
   renderSpeciesStep(t);
   const answer = renderAnswer(t);
-  renderMap(S.selectedSpotId || answer?.spot?.id);
 
   if (S.showDetail) {
     drawScrub();

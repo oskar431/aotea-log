@@ -64,6 +64,43 @@ header .when b{color:var(--buff);font-weight:400}
 .why .minus .m{color:var(--caution)}
 .why .minus span:last-child{color:#F0BBD2}
 
+/* ---- island diagram: the hero ---- */
+.islandWrap{margin:6px -4px 0;position:relative}
+.islandSvg{width:100%;height:auto;display:block}
+.islandSvg .coast{transition:stroke-width .15s}
+.sideStrip{display:flex;gap:5px;margin:2px 0 4px}
+.sideStrip button{flex:1;padding:9px 4px 8px;border-radius:9px;border:1px solid var(--line);
+  background:transparent;display:flex;flex-direction:column;align-items:center;gap:3px}
+.sideStrip button.on{border-color:var(--buff);background:var(--shoal)}
+.sideStrip .sn{font:600 10px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.sideStrip button.on .sn{color:var(--buff)}
+.sideStrip .sv{font:600 15px/1 var(--mono)}
+.sideStrip .sl{font:400 9px/1 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+.legend{display:flex;justify-content:center;gap:14px;font:400 10px var(--mono);color:var(--dim);margin:2px 0 8px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+
+/* ---- shelter rose: the side decision as a picture ---- */
+.rose{margin:2px -6px 0}
+.roseSvg{width:100%;height:auto;display:block;overflow:visible}
+.roseSvg .rs{cursor:pointer}
+.roseSvg .rs:focus-visible{outline:none}
+.roseSvg .rs:focus-visible path{stroke:var(--paper);stroke-width:2}
+@media (prefers-reduced-motion:no-preference){
+  .roseSvg .rs path{transition:opacity .18s ease}
+}
+
+/* ---- species as bars, not buttons ---- */
+.targets{display:flex;flex-direction:column;gap:2px}
+.tgtRow{position:relative;display:flex;align-items:center;gap:12px;padding:14px 13px;
+  border:0;border-radius:8px;background:transparent;text-align:left;width:100%;overflow:hidden}
+.tgtRow .barBg{position:absolute;left:0;top:0;bottom:0;background:var(--buff);opacity:.13;border-radius:8px}
+.tgtRow.on .barBg{opacity:.3}
+.tgtRow .nm,.tgtRow .sc{position:relative}
+.tgtRow .nm{font:600 17px/1 var(--sans);flex:1}
+.tgtRow .sc{font:600 21px/1 var(--mono);color:var(--buff);flex:none}
+.tgtRow .rs{font:400 12px/1.3 var(--mono);color:var(--dim);display:block;margin-top:5px;font-weight:400}
+.tgtRow.on .nm{color:var(--buff)}
+
 /* ---- the three steps: side, then species, then mark ---- */
 .step{display:flex;align-items:center;gap:10px;margin:22px 0 10px}
 .stepN{width:20px;height:20px;border-radius:50%;border:1px solid var(--line);color:var(--dim);
@@ -221,21 +258,21 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
       <option value="deep">Deep drop</option>
     </select>
   </div>
-  <div class="step"><span class="stepN">1</span><span class="stepT">Which side is fishable</span></div>
-  <div id="sideList" class="sides"></div>
+  <div id="islandWrap" class="islandWrap"></div>
+  <div id="sideStrip" class="sideStrip"></div>
+  <div class="legend">
+    <span><i style="background:var(--buff)"></i>sheltered</span>
+    <span><i style="background:#7FA8C4"></i>workable</span>
+    <span><i style="background:#E8B06A"></i>lumpy</span>
+    <span><i style="background:var(--caution)"></i>blown out</span>
+  </div>
+  <p class="note" id="sideWhy"></p>
 
-  <div class="step"><span class="stepN">2</span><span class="stepT">What to target there</span></div>
+  <div class="step"><span class="stepN">2</span><span class="stepT">What to target</span></div>
   <div id="speciesList" class="targets"></div>
 
   <div class="step"><span class="stepN">3</span><span class="stepT">Where exactly, and when</span></div>
   <div id="answer" class="answer"></div>
-
-  <div id="mapWrap" class="mapWrap">
-    <div id="mapBody"><div class="mapEmpty" id="mapEmpty">
-      <p class="note">The map needs one download while you have signal. It works offline after that.</p>
-      <button id="loadMap" style="width:100%">Download the chart</button>
-    </div></div>
-  </div>
 
   <button id="detailToggle" class="detailToggle" aria-expanded="false">Show the detail</button>
 
