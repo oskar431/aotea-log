@@ -1,6 +1,6 @@
 {
-  "name": "Aotea Fishing Log",
-  "short_name": "Aotea Log",
+  "name": "Aotea Fishing",
+  "short_name": "Aotea",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",

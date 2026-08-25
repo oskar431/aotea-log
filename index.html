@@ -4,137 +4,166 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a0e14">
-<title>Aotea Log</title>
+<title>Aotea Fishing</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-/* The hidden attribute must beat any class that sets display, or a full-screen
-   overlay like .sheet stays visible and swallows every tap. */
 [hidden]{display:none!important}
 body{margin:0;background:#0a0e14;color:#e6edf3;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-     padding:env(safe-area-inset-top) 12px calc(env(safe-area-inset-bottom) + 12px)}
-h1{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:#7d8590;margin:14px 0 8px;font-weight:600}
-h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#7d8590;margin:18px 0 8px;font-weight:600}
-.muted{color:#7d8590;font-size:14px}
-.banner{padding:10px;border-radius:8px;background:#3d2b12;color:#f0c674;margin:8px 0;font-size:14px}
+     padding:env(safe-area-inset-top) 12px 90px}
+h1{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:#7d8590;margin:14px 0 6px;font-weight:600}
+h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#7d8590;margin:20px 0 8px;font-weight:600}
+.muted{color:#7d8590;font-size:13px}
+.warn{color:#f0c674}
 .card{background:#11161d;border:1px solid #21262d;border-radius:12px;padding:14px;margin:10px 0}
-.cond{font-variant-numeric:tabular-nums;color:#58a6ff;font-size:14px;padding:10px 12px;background:#0d1117;
-      border:1px solid #21262d;border-radius:8px;margin:8px 0}
-button{font:inherit;color:inherit;background:#21262d;border:1px solid #30363d;border-radius:10px;padding:14px;cursor:pointer}
+.cond{font-variant-numeric:tabular-nums;color:#58a6ff;font-size:13px;padding:9px 11px;background:#0d1117;
+      border:1px solid #21262d;border-radius:8px;margin:6px 0;line-height:1.6}
+button{font:inherit;color:inherit;background:#21262d;border:1px solid #30363d;border-radius:10px;padding:13px;cursor:pointer}
 button:active{transform:scale(.97)}
-.big{width:100%;padding:24px;font-size:20px;font-weight:700;letter-spacing:.08em;border-radius:14px;margin:8px 0}
-#startBtn{background:#1f6feb;border-color:#388bfd}
-#endBtn{background:#3d1c1c;border-color:#6e2c2c;color:#ff9d9d}
-.row{display:flex;gap:8px}
-.row>*{flex:1}
-.chip{padding:12px 10px;font-size:14px;border-radius:20px}
+.big{width:100%;padding:22px;font-size:19px;font-weight:700;letter-spacing:.06em;border-radius:14px;margin:8px 0}
+.primary{background:#1f6feb;border-color:#388bfd}
+.danger{background:#3d1c1c;border-color:#6e2c2c;color:#ff9d9d}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.chip{padding:11px 9px;font-size:13px;border-radius:20px}
 .chip.on{background:#1f6feb;border-color:#388bfd}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.species{display:flex;flex-direction:column;align-items:center;gap:2px;padding:16px 4px;min-height:74px;justify-content:center}
-.species b{font-size:15px;letter-spacing:.05em}
-.species span{font-size:10px;color:#7d8590}
-select,input{width:100%;padding:14px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:10px;font:inherit}
+.species{display:flex;flex-direction:column;align-items:center;gap:2px;padding:15px 4px;min-height:70px;justify-content:center}
+.species b{font-size:14px}.species span{font-size:10px;color:#7d8590}
+select,input{width:100%;padding:13px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:10px;font:inherit}
 .stats{display:flex;gap:10px;text-align:center;margin:10px 0}
-.stats>div{flex:1;background:#0d1117;border:1px solid #21262d;border-radius:10px;padding:12px 6px}
-.stats b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
-.stats span{font-size:11px;color:#7d8590;text-transform:uppercase;letter-spacing:.08em}
-.cpue{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #21262d;font-size:14px}
+.stats>div{flex:1;background:#0d1117;border:1px solid #21262d;border-radius:10px;padding:11px 6px}
+.stats b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
+.stats span{font-size:10px;color:#7d8590;text-transform:uppercase;letter-spacing:.08em}
+/* planner */
+.pick{background:#11161d;border:1px solid #30363d;border-radius:14px;padding:16px;margin:10px 0}
+.pick.top{border-color:#1f6feb;background:#0d1520}
+.pick h3{margin:0 0 2px;font-size:24px}
+.pick .where{color:#58a6ff;font-size:15px;margin-bottom:6px}
+.pick .when{font-variant-numeric:tabular-nums;font-size:15px;color:#e6edf3;margin-bottom:10px}
+.reason{font-size:13px;padding:3px 0;display:flex;gap:8px;align-items:flex-start}
+.reason .m{width:14px;flex:none}
+.plus .m{color:#3fb950}.minus .m{color:#d29922}
+.badge{display:inline-block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;
+       border-radius:10px;background:#21262d;color:#7d8590;margin-left:6px;vertical-align:middle}
+.badge.est{background:#3d2b12;color:#f0c674}
+.win{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #21262d}
+.win b{font-variant-numeric:tabular-nums;color:#58a6ff}
+.hrow{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid #21262d;font-size:14px}
+.tag{background:#21262d;padding:4px 10px;border-radius:14px;font-size:11px;white-space:nowrap}
+.tag.blank{background:#30363d;color:#7d8590}.tag.contact{background:#3d2b12;color:#f0c674}
+.cpue{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #21262d;font-size:14px}
 .cpue b{color:#58a6ff;font-variant-numeric:tabular-nums}
-.paused{background:#3d2b12;border-color:#6e5020;color:#f0c674}
+label{display:block;font-size:11px;color:#7d8590;margin:12px 0 4px;text-transform:uppercase;letter-spacing:.08em}
 .sheet{position:fixed;inset:0;background:#0a0e14ee;backdrop-filter:blur(6px);z-index:50;
-       display:flex;flex-direction:column;justify-content:flex-end;padding:16px}
+       display:flex;flex-direction:column;justify-content:flex-end;padding:16px;overflow:auto}
 .sheet .inner{background:#161b22;border:1px solid #30363d;border-radius:16px;padding:18px}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;background:#1f6feb;
-       padding:12px 20px;border-radius:24px;z-index:80;font-size:14px}
-.hrow{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #21262d;font-size:14px}
-.tag{background:#21262d;padding:5px 11px;border-radius:14px;font-size:12px;white-space:nowrap}
-.tag.blank{background:#30363d;color:#7d8590}
-.tag.contact{background:#3d2b12;color:#f0c674}
-label{display:block;font-size:12px;color:#7d8590;margin:12px 0 4px;text-transform:uppercase;letter-spacing:.08em}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;background:#1f6feb;
+       padding:11px 18px;border-radius:24px;z-index:80;font-size:14px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#11161dee;backdrop-filter:blur(10px);
+    border-top:1px solid #21262d;padding-bottom:env(safe-area-inset-bottom);z-index:40}
+nav button{flex:1;border:0;background:none;border-radius:0;padding:14px 4px 12px;font-size:11px;
+           letter-spacing:.08em;text-transform:uppercase;color:#7d8590}
+nav button.on{color:#58a6ff;box-shadow:inset 0 2px 0 #1f6feb}
+.timebar{display:flex;gap:6px;overflow-x:auto;padding:4px 0;margin:6px 0}
+.timebar button{white-space:nowrap;padding:9px 13px;font-size:13px;border-radius:18px}
+.timebar button.on{background:#1f6feb;border-color:#388bfd}
 </style>
 </head>
 <body>
 
-<h1>Aotea Log</h1>
-<div id="banner" class="banner" hidden></div>
-<div id="conditionsLine" class="cond">…</div>
+<h1 id="pageTitle">Aotea</h1>
+<div id="banner" class="cond warn" hidden></div>
 
-<section id="preSession">
-  <div class="card">
-    <label>Launch site</label>
+<!-- ================= PLAN ================= -->
+<section id="tabPlan">
+  <div class="row">
     <select id="siteSelect"></select>
-    <label>Targeting (optional — leave blank for opportunistic)</label>
-    <div class="grid" id="targetGrid"></div>
-    <label>Method</label>
-    <select id="methodSelect"></select>
-    <label>How hard are you fishing?</label>
-    <select id="intensitySelect">
-      <option value="normal">Normal</option>
-      <option value="casual">Casual — picking at it</option>
-      <option value="hard">Hard — working it</option>
+    <select id="modeSelect">
+      <option value="inshore">Inshore</option>
+      <option value="deep">Deep drop</option>
     </select>
   </div>
-  <button id="startBtn" class="big">START FISHING</button>
-
-  <h2>Recent sessions</h2>
-  <div id="history"></div>
-  <p id="historyNote" class="muted"></p>
-
-  <h2>Backup</h2>
-  <div class="row">
-    <button id="exportBtn">Export JSON</button>
-    <button onclick="document.getElementById('importFile').click()">Import</button>
-  </div>
-  <input type="file" id="importFile" accept="application/json" hidden>
-  <p class="muted">This export is your only backup until sync exists. Do it often.</p>
+  <div id="condLine" class="cond">loading…</div>
+  <div class="timebar" id="timeBar"></div>
+  <div id="picks"></div>
+  <h2>Best windows — next 3 days</h2>
+  <div id="windows"><div class="muted">calculating…</div></div>
+  <p class="muted" id="wxNote"></p>
+  <button id="refreshWx" style="width:100%">Refresh forecast</button>
 </section>
 
-<section id="inSession" hidden>
-  <div class="stats">
-    <div><b id="elapsed">0h 00m</b><span>elapsed</span></div>
-    <div><b id="catchCount">0</b><span>fish</span></div>
-  </div>
-  <div class="muted" id="effort"></div>
-  <div class="muted">Targeting: <span id="currentTarget"></span></div>
-
-  <h2>Log a fish</h2>
-  <div class="grid4" id="speciesGrid"></div>
-
-  <h2>Observations</h2>
-  <div class="grid" id="obsGrid"></div>
-  <p class="muted">Seen: <span id="obsSummary">none</span></p>
-
-  <h2>Effort so far</h2>
-  <div id="cpueList"></div>
-
-  <div class="row" style="margin-top:14px">
-    <button id="pauseBtn">PAUSE</button>
-    <button id="switchBtn">SWITCH TARGET</button>
-  </div>
-
-  <div class="card" id="switchPanel" hidden>
-    <label>New target</label>
-    <div class="grid" id="switchTargets"></div>
-    <label>Method</label>
-    <select id="switchMethod"></select>
-    <label>Depth (m)</label>
-    <input id="switchDepth" type="number" inputmode="numeric" placeholder="optional">
-    <button id="applySwitch" style="width:100%;margin-top:12px">Apply</button>
+<!-- ================= LOG ================= -->
+<section id="tabLog" hidden>
+  <div id="preSession">
+    <div class="card">
+      <label>Launch site</label><select id="logSite"></select>
+      <label>Targeting (optional)</label><div class="grid" id="targetGrid"></div>
+      <label>Method</label><select id="methodSelect"></select>
+      <label>How hard are you fishing?</label>
+      <select id="intensitySelect">
+        <option value="normal">Normal</option>
+        <option value="casual">Casual — picking at it</option>
+        <option value="hard">Hard — working it</option>
+      </select>
+    </div>
+    <button id="startBtn" class="big primary">START FISHING</button>
+    <h2>Recent sessions</h2>
+    <div id="history"></div>
+    <p id="historyNote" class="muted"></p>
+    <h2>Backup</h2>
+    <div class="row">
+      <button id="exportBtn">Export JSON</button>
+      <button onclick="document.getElementById('importFile').click()">Import</button>
+    </div>
+    <input type="file" id="importFile" accept="application/json" hidden>
+    <p class="muted">This export is your only backup until sync exists.</p>
   </div>
 
-  <h2>Debrief</h2>
-  <select id="ratingSelect">
-    <option value="">Rate the session (optional)</option>
-    <option value="1">1 — poor</option><option value="2">2</option>
-    <option value="3">3 — average</option><option value="4">4</option>
-    <option value="5">5 — excellent</option>
-  </select>
-  <input id="debriefNote" placeholder="Anything the forecast missed?" style="margin-top:8px">
+  <div id="inSession" hidden>
+    <div class="stats">
+      <div><b id="elapsed">0h 00m</b><span>elapsed</span></div>
+      <div><b id="catchCount">0</b><span>fish</span></div>
+    </div>
+    <div class="muted" id="effort"></div>
+    <div class="muted">Targeting: <span id="currentTarget"></span></div>
+    <h2>Log a fish</h2>
+    <div class="grid4" id="speciesGrid"></div>
+    <h2>Observations</h2>
+    <div class="grid" id="obsGrid"></div>
+    <p class="muted">Seen: <span id="obsSummary">none</span></p>
+    <h2>Effort so far</h2>
+    <div id="cpueList"></div>
+    <div class="row" style="margin-top:14px">
+      <button id="pauseBtn">PAUSE</button>
+      <button id="switchBtn">SWITCH TARGET</button>
+    </div>
+    <div class="card" id="switchPanel" hidden>
+      <label>New target</label><div class="grid" id="switchTargets"></div>
+      <label>Method</label><select id="switchMethod"></select>
+      <button id="applySwitch" style="width:100%;margin-top:12px">Apply</button>
+    </div>
+    <h2>Debrief</h2>
+    <select id="ratingSelect">
+      <option value="">Rate the session (optional)</option>
+      <option value="1">1 — poor</option><option value="2">2</option>
+      <option value="3">3 — average</option><option value="4">4</option>
+      <option value="5">5 — excellent</option>
+    </select>
+    <input id="debriefNote" placeholder="Anything the forecast missed?" style="margin-top:8px">
+    <button id="endBtn" class="big danger">END SESSION</button>
+  </div>
+</section>
 
-  <button id="endBtn" class="big">END SESSION</button>
+<!-- ================= SPOTS ================= -->
+<section id="tabSpots" hidden>
+  <p class="muted">Seeded areas are real named features, but their depth and bottom
+  type are <b>estimates</b>. Correct them and the recommendations sharpen immediately —
+  you know these places, the app does not.</p>
+  <button id="addSpot" style="width:100%;margin:8px 0">+ Add your own spot</button>
+  <div id="spotList"></div>
 </section>
 
 <div id="catchSheet" class="sheet" hidden>
@@ -144,21 +173,44 @@ label{display:block;font-size:12px;color:#7d8590;margin:12px 0 4px;text-transfor
       <button id="quickKeep" class="chip on">Kept</button>
       <button id="quickRelease" class="chip">Released</button>
     </div>
-    <label>Length (cm)</label>
-    <input id="catchLength" type="number" inputmode="numeric" placeholder="optional">
-    <label>Depth (m)</label>
-    <input id="catchDepth" type="number" inputmode="numeric" placeholder="optional">
-    <label>Lure / bait</label>
-    <input id="catchLure" placeholder="optional">
+    <label>Length (cm)</label><input id="catchLength" type="number" inputmode="numeric" placeholder="optional">
+    <label>Depth (m)</label><input id="catchDepth" type="number" inputmode="numeric" placeholder="optional">
+    <label>Lure / bait</label><input id="catchLure" placeholder="optional">
     <div class="row" style="margin-top:16px">
       <button id="cancelCatch">Cancel</button>
-      <button id="saveCatch" style="background:#1f6feb;border-color:#388bfd;font-weight:700">SAVE</button>
+      <button id="saveCatch" class="primary" style="font-weight:700">SAVE</button>
     </div>
-    <p class="muted" style="margin-bottom:0">Tide, light and moon are captured automatically. Nothing here is required.</p>
+    <p class="muted" style="margin-bottom:0">Tide, light and moon captured automatically.</p>
+  </div>
+</div>
+
+<div id="spotSheet" class="sheet" hidden>
+  <div class="inner">
+    <h1 style="margin-top:0">Spot</h1>
+    <label>Name</label><input id="spName">
+    <label>Coast</label>
+    <select id="spCoast"><option value="east">East</option><option value="west">West</option>
+      <option value="north">North</option><option value="south">South</option></select>
+    <label>Depth (m)</label><input id="spDepth" type="number" inputmode="numeric">
+    <label>Bottom</label><select id="spSeabed"></select>
+    <label>Current strength (0.5 sheltered → 2.0 headland)</label>
+    <input id="spCurrent" type="number" step="0.1" inputmode="decimal">
+    <div class="row" style="margin-top:16px">
+      <button id="spDelete" class="danger">Delete</button>
+      <button id="spCancel">Cancel</button>
+      <button id="spSave" class="primary" style="font-weight:700">SAVE</button>
+    </div>
   </div>
 </div>
 
 <div id="toast" class="toast" hidden></div>
+
+<nav>
+  <button data-tab="Plan" class="on">Plan</button>
+  <button data-tab="Log">Log</button>
+  <button data-tab="Spots">Spots</button>
+</nav>
+
 <script type="module" src="./app.js"></script>
 </body>
 </html>

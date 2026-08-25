@@ -1,80 +1,58 @@
-# Aotea Fishing Log — PWA
+# Aotea Fishing
 
-The thinnest thing that captures data properly. Deliberately ugly: every hour
-spent styling before November is an hour not spent collecting data that cannot
-be recovered later.
+Three tabs. **Plan** is the point of the app.
 
-## Run it
+## Plan
 
-Any static host works — it is plain files, no build step.
+Answers *what to target, where, and when*. Pick a launch site, a mode
+(inshore / deep drop) and a time — now, +3h, +6h, or dawn on any of the next
+three days. It ranks species-and-spot pairings and shows **why**, positives and
+negatives both.
 
-```bash
-cd app && python3 -m http.server 8080
-```
+Underneath: tide from bundled LINZ predictions, light and moon computed from
+astronomy, weather from Open-Meteo. Tide and light need **no network** and are
+exact. Weather is cached for 7 days, so load it at the house and you have the
+full forecast offline on the water. When weather is missing the app says so
+rather than guessing.
 
-Then open `http://localhost:8080` on the phone (same wifi, use the machine's
-LAN IP). For real use, put the folder on any HTTPS host — Netlify drop,
-GitHub Pages, Cloudflare Pages. **HTTPS is required** for the service worker
-and for GPS.
+**Best windows** scans the next 72 hours and surfaces the runs worth launching
+for — grouped where the same species and spot holds near its own local peak.
 
-Install to the home screen: iOS Safari → Share → Add to Home Screen.
-Android Chrome → menu → Install app.
+## Spots
 
-## Why it works with no reception
+Seeded with real named areas around Aotea. **Their depth and bottom type are
+estimates**, badged as such. Correct them and the recommendations sharpen
+immediately — you know these places, the app does not. Add your own; those stay
+private on the device.
 
-Tide and light need **no network at all**.
+## Log
 
-Tide comes from the LINZ Marsden Point CSV bundled in `data/`, offset to
-Korotiti Bay or Nagle Cove by the almanac method. Light and moon are computed
-from astronomy. Both are exact and both run offline.
+The capture layer. Session-first, effort segmented by target so catch-per-hour
+has the right denominator. Blanks are complete records. A logged follow becomes
+`blank + contact` — the fish were there and the presentation was wrong, which
+is a different signal from nothing being home.
 
-So every session logged from day one carries real tidal state, real light
-state and real moon state, even in a dead spot at Miners Head. Only weather is
-missing, and it backfills cleanly later because every snapshot records
-`source: 'live' | 'backfilled'` and lists what it could not resolve.
+Starting a session also snapshots what the engine predicted, so forecast skill
+can be measured later rather than assumed.
 
-**Logging can start now and lose nothing.**
+## Honest limits
 
-## What it captures
+- **Scores are not calibrated.** Bands come from guessed thresholds, not from a
+  real distribution of days. Trust the ranking and the reasons, not any implied
+  absolute quality.
+- **Every weight is a prior.** Nothing has been tested against your outcomes
+  yet. Confidence reads `low` throughout and that is correct.
+- **Current is inferred from tide**, not measured. No current data exists at
+  this resolution for Aotea.
+- **Gamefish are absent.** Marlin and tuna need SST as a spatial gradient
+  (Copernicus), not a point value. A seasonal calendar dressed as a forecast
+  would be worse than nothing.
+- Seed spot positions are approximate. They are named areas, not marks.
 
-Automatically, on every catch and at session start:
-tide height, flow rate, flood/ebb, spring/neap index, hours from high water,
-tide timing uncertainty, sun altitude, low-light score, moon fraction, moon up.
+## Run
 
-By hand, all optional: length, depth, lure, kept/released.
-A catch with nothing but a species tap is still a valid record.
+Static files, no build. Any HTTPS host. HTTPS is required for the service
+worker and GPS.
 
-GPS is attached *after* the save so it never delays the tap.
-
-## The three things that make it different
-
-**Blanks are first-class.** A session with no fish is a complete record and
-shows in history as `blank`. These are the records the model needs most and
-the ones every social fishing app throws away.
-
-**Effort is segmented.** SWITCH TARGET closes one effort segment and opens
-another, so catch-per-hour divides by the hours actually spent on that species.
-The live readout shows both the correct CPUE and the naive one for comparison —
-they routinely differ by 2-3x.
-
-**Observations are logged.** A follow means the fish were there and the
-presentation was wrong. That shows as `blank + contact`, which is a different
-signal from `blank` and points at a different fix.
-
-## Data
-
-Everything is in IndexedDB on the device. Nothing is transmitted anywhere.
-
-**Export is your only backup until sync exists.** Do it often. The JSON round-
-trips through Import.
-
-## Known gaps
-
-- Weather fields are empty until Open-Meteo ingestion exists. Listed in each
-  snapshot's `missing` array, ready to backfill.
-- No photos yet.
-- No track recording yet.
-- Tide data covers 2026 only. Drop the 2027 CSV into `data/` and update the
-  path in `conditions.js` when it is published.
-- Species list is a superset of the modelled species — log anything, the
-  scoring engine only covers some of them so far.
+Attribution: tide data LINZ CC BY 4.0. Weather Open-Meteo CC BY 4.0.
+Not for navigation.

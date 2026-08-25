@@ -1,14 +1,11 @@
 /**
- * Aotea fishing log — UI.
+ * Aotea Fishing — app.
  *
- * Design constraints, in priority order:
- *   1. Logging a catch takes under five seconds with wet hands on a moving boat.
- *   2. Nothing requires network.
- *   3. Nothing is lost if the phone dies mid-session — state persists on every
- *      mutation, not at END SESSION.
+ * PLAN is the primary screen and answers the question that actually matters:
+ * what to target, where, and when. LOG and SPOTS support it.
  *
- * Deliberately ugly. Every minute spent on styling before November is a minute
- * not spent collecting data that cannot be recovered later.
+ * Tide and light are exact and offline. Weather comes from a cached Open-Meteo
+ * pull and degrades to an explicit "no forecast" rather than to a guess.
  */
 
 import {
@@ -16,14 +13,21 @@ import {
   putCatch, putSession, setMeta,
 } from './db.js';
 import {
-  LAUNCH_SITES, captureConditions, currentPosition,
-  describeConditions, initTide, siteById,
-} from './conditions.js';
-import {
   addObservation, cpueBySpecies, endSession, newId, pauseEffort,
   resumeEffort, startSession, summariseSession, switchEffort,
 } from './lib/log/session.js';
 import { SCHEMA_VERSION } from './lib/log/types.js';
+import { lightFeaturesAt } from './lib/astro.js';
+import { findWindows, initTide, planAt, spotsForSite, tideAt } from './planner.js';
+import { describeWeather, getForecast, weatherAt } from './weather.js';
+import {
+  SEABED_TYPES, confirmSpot, deleteSpot, loadSpots, newSpot, originLabel, upsertSpot,
+} from './spots.js';
+
+const SITES = {
+  medlands: { id: 'medlands', name: 'Medlands Beach', lat: -36.2667, lon: 175.4833 },
+  'blind-bay': { id: 'blind-bay', name: 'Blind Bay', lat: -36.19, lon: 175.36 },
+};
 
 const SPECIES = [
   { id: 'snapper', name: 'Snapper', short: 'SNAP' },
@@ -41,407 +45,434 @@ const SPECIES = [
 ];
 
 const METHODS = [
-  ['liveBait', 'Live bait'], ['softPlastic', 'Soft plastic'],
-  ['strayline', 'Strayline'], ['slowJig', 'Slow jig'],
-  ['mechanicalJig', 'Mech jig'], ['topwater', 'Topwater'],
-  ['trolling', 'Trolling'], ['ledgerRig', 'Ledger'],
-  ['deepDrop', 'Deep drop'], ['other', 'Other'],
+  ['liveBait','Live bait'],['softPlastic','Soft plastic'],['strayline','Strayline'],
+  ['slowJig','Slow jig'],['mechanicalJig','Mech jig'],['topwater','Topwater'],
+  ['trolling','Trolling'],['ledgerRig','Ledger'],['deepDrop','Deep drop'],['other','Other'],
 ];
 
 const OBSERVATIONS = [
-  ['follow', 'Follow'], ['workup', 'Workup'], ['baitSchool', 'Bait'],
-  ['birdsWorking', 'Birds'], ['currentLine', 'Current line'],
-  ['dirtyWater', 'Dirty water'],
+  ['follow','Follow'],['workup','Workup'],['baitSchool','Bait'],
+  ['birdsWorking','Birds'],['currentLine','Current line'],['dirtyWater','Dirty water'],
 ];
 
 const $ = (id) => document.getElementById(id);
-const state = { session: null, catches: [], siteId: 'medlands', pendingSpecies: null };
+const S = {
+  tab: 'Plan', siteId: 'medlands', mode: 'inshore', offset: 0,
+  spots: [], wx: null, wxMeta: null, session: null, catches: [],
+  pendingSpecies: null, pendingKept: true, editingSpot: null,
+};
 
-/* ------------------------------------------------------------------ */
+/* ---------------------------------------------------------------- */
 
 async function boot() {
-  try {
-    await initTide();
-  } catch (e) {
-    banner('Tide data failed to load — conditions will be incomplete', 'warn');
-  }
+  try { await initTide(); }
+  catch { banner('Tide data failed to load — recommendations unavailable'); }
 
-  state.siteId = (await getMeta('lastSite')) || 'medlands';
+  S.siteId = (await getMeta('lastSite')) || 'medlands';
+  S.spots = await loadSpots();
 
   const activeId = await getMeta('activeSessionId');
   if (activeId) {
-    const sessions = await allSessions();
-    const s = sessions.find((x) => x.id === activeId && !x.endTime);
-    if (s) {
-      state.session = s;
-      state.catches = await catchesFor(s.id);
-    }
+    const s = (await allSessions()).find((x) => x.id === activeId && !x.endTime);
+    if (s) { S.session = s; S.catches = await catchesFor(s.id); }
   }
 
-  buildStaticUi();
+  wireUi();
   render();
-  setInterval(render, 15_000);
+  await refreshWeather(false);
+  render();
+  setInterval(() => { if (S.tab === 'Log' && S.session) renderLog(); }, 20_000);
 }
 
-function banner(msg, kind = 'info') {
-  const el = $('banner');
-  el.textContent = msg;
-  el.className = `banner ${kind}`;
-  el.hidden = false;
+function banner(msg) { const b = $('banner'); b.textContent = msg; b.hidden = false; }
+function flash(msg) {
+  const el = $('toast'); el.textContent = msg; el.hidden = false;
+  clearTimeout(el._t); el._t = setTimeout(() => (el.hidden = true), 1800);
 }
+const site = () => SITES[S.siteId] ?? SITES.medlands;
+const clock = (ms) => new Date(ms).toLocaleTimeString('en-NZ', { hour: '2-digit', minute: '2-digit' });
+const dayName = (ms) => new Date(ms).toLocaleDateString('en-NZ', { weekday: 'short' });
+const fmt = (ms) => { const m = Math.floor(ms / 60000); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 
-/* ------------------------------------------------------------------ */
+/* ---------------------------------------------------------------- */
 
-function buildStaticUi() {
-  $('siteSelect').innerHTML = LAUNCH_SITES.map(
-    (s) => `<option value="${s.id}">${s.name}</option>`,
-  ).join('');
-  $('siteSelect').value = state.siteId;
+function wireUi() {
+  document.querySelectorAll('nav button').forEach((b) => {
+    b.onclick = () => {
+      S.tab = b.dataset.tab;
+      document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
+      render();
+    };
+  });
+
+  const siteOpts = Object.values(SITES).map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
+  $('siteSelect').innerHTML = siteOpts;
+  $('logSite').innerHTML = siteOpts;
+  $('siteSelect').value = S.siteId;
+  $('logSite').value = S.siteId;
   $('siteSelect').onchange = async (e) => {
-    state.siteId = e.target.value;
-    await setMeta('lastSite', state.siteId);
-    render();
+    S.siteId = e.target.value; $('logSite').value = S.siteId;
+    await setMeta('lastSite', S.siteId); await refreshWeather(false); render();
   };
+  $('logSite').onchange = (e) => { S.siteId = e.target.value; $('siteSelect').value = S.siteId; };
+  $('modeSelect').onchange = (e) => { S.mode = e.target.value; renderPlan(); };
+  $('refreshWx').onclick = async () => { flash('Fetching forecast…'); await refreshWeather(true); renderPlan(); };
 
-  $('targetGrid').innerHTML = SPECIES.slice(0, 9)
-    .map((s) => `<button class="chip" data-target="${s.id}">${s.name}</button>`)
-    .join('');
-  $('targetGrid').onclick = (e) => {
-    const b = e.target.closest('[data-target]');
-    if (b) b.classList.toggle('on');
-  };
+  const targetHtml = SPECIES.slice(0, 9).map((s) => `<button class="chip" data-target="${s.id}">${s.name}</button>`).join('');
+  $('targetGrid').innerHTML = targetHtml;
+  $('switchTargets').innerHTML = targetHtml;
+  for (const g of ['targetGrid', 'switchTargets']) {
+    $(g).onclick = (e) => { const b = e.target.closest('[data-target]'); if (b) b.classList.toggle('on'); };
+  }
+  const mOpts = '<option value="">Method…</option>' + METHODS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('methodSelect').innerHTML = mOpts; $('switchMethod').innerHTML = mOpts;
 
-  $('methodSelect').innerHTML =
-    '<option value="">Method…</option>' +
-    METHODS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  $('speciesGrid').innerHTML = SPECIES.map((s) =>
+    `<button class="species" data-species="${s.id}"><b>${s.short}</b><span>${s.name}</span></button>`).join('');
+  $('speciesGrid').onclick = (e) => { const b = e.target.closest('[data-species]'); if (b) openCatch(b.dataset.species); };
 
-  $('speciesGrid').innerHTML = SPECIES.map(
-    (s) =>
-      `<button class="species" data-species="${s.id}"><b>${s.short}</b><span>${s.name}</span></button>`,
-  ).join('');
-  $('speciesGrid').onclick = (e) => {
-    const b = e.target.closest('[data-species]');
-    if (b) openCatch(b.dataset.species);
-  };
-
-  $('obsGrid').innerHTML = OBSERVATIONS.map(
-    ([v, l]) => `<button class="chip" data-obs="${v}">${l}</button>`,
-  ).join('');
-  $('obsGrid').onclick = (e) => {
-    const b = e.target.closest('[data-obs]');
-    if (b) logObservation(b.dataset.obs);
-  };
+  $('obsGrid').innerHTML = OBSERVATIONS.map(([v, l]) => `<button class="chip" data-obs="${v}">${l}</button>`).join('');
+  $('obsGrid').onclick = (e) => { const b = e.target.closest('[data-obs]'); if (b) logObservation(b.dataset.obs); };
 
   $('startBtn').onclick = doStart;
   $('endBtn').onclick = doEnd;
   $('pauseBtn').onclick = doPauseResume;
-  $('switchBtn').onclick = () => $('switchPanel').hidden = !$('switchPanel').hidden;
+  $('switchBtn').onclick = () => ($('switchPanel').hidden = !$('switchPanel').hidden);
   $('applySwitch').onclick = doSwitch;
   $('saveCatch').onclick = saveCatch;
   $('cancelCatch').onclick = () => ($('catchSheet').hidden = true);
-  $('exportBtn').onclick = doExport;
-  $('importFile').onchange = doImport;
   $('quickKeep').onclick = () => toggleKeep(true);
   $('quickRelease').onclick = () => toggleKeep(false);
+  $('exportBtn').onclick = doExport;
+  $('importFile').onchange = doImport;
+
+  $('spSeabed').innerHTML = SEABED_TYPES.map((t) => `<option value="${t}">${t}</option>`).join('');
+  $('addSpot').onclick = () => openSpot(newSpot());
+  $('spCancel').onclick = () => ($('spotSheet').hidden = true);
+  $('spSave').onclick = saveSpot;
+  $('spDelete').onclick = removeSpot;
+
+  const opts = [['Now', 0], ['+3h', 3], ['+6h', 6], ['Tomorrow dawn', 'dawn1'], ['Day 2 dawn', 'dawn2'], ['Day 3 dawn', 'dawn3']];
+  $('timeBar').innerHTML = opts.map(([l, v], i) => `<button data-off="${v}" class="${i === 0 ? 'on' : ''}">${l}</button>`).join('');
+  $('timeBar').onclick = (e) => {
+    const b = e.target.closest('[data-off]'); if (!b) return;
+    S.offset = b.dataset.off;
+    [...$('timeBar').children].forEach((c) => c.classList.toggle('on', c === b));
+    renderPlan();
+  };
 }
 
-/* ------------------------------------------------------------------ */
+/* ---------------------------------------------------------------- */
 
-async function persist() {
-  if (state.session) await putSession(state.session);
+async function refreshWeather(force) {
+  const s = site();
+  const r = await getForecast(s.lat, s.lon, { force });
+  S.wx = r.data; S.wxMeta = r;
 }
+
+/** Resolve the selected time chip to an instant. Dawn = peak low-light. */
+function selectedTime() {
+  const off = String(S.offset);
+  if (/^\d+$/.test(off)) return Date.now() + Number(off) * 3_600_000;
+  const day = Number(off.replace('dawn', ''));
+  const d = new Date(); d.setDate(d.getDate() + day); d.setHours(0, 0, 0, 0);
+  const s = site();
+  let best = d.getTime() + 6 * 3_600_000, bestScore = -1;
+  for (let t = d.getTime() + 3 * 3_600_000; t < d.getTime() + 11 * 3_600_000; t += 15 * 60_000) {
+    const v = lightFeaturesAt(t, s.lat, s.lon).lowLightScore;
+    if (v > bestScore) { bestScore = v; best = t; }
+  }
+  return best;
+}
+
+function render() {
+  $('tabPlan').hidden = S.tab !== 'Plan';
+  $('tabLog').hidden = S.tab !== 'Log';
+  $('tabSpots').hidden = S.tab !== 'Spots';
+  $('pageTitle').textContent = { Plan: 'Aotea — Plan', Log: 'Aotea — Log', Spots: 'Aotea — Spots' }[S.tab];
+  if (S.tab === 'Plan') renderPlan();
+  if (S.tab === 'Log') renderLog();
+  if (S.tab === 'Spots') renderSpots();
+}
+
+function renderPlan() {
+  const t = selectedTime();
+  const s = site();
+  const tide = tideAt('east', t).features;
+  const light = lightFeaturesAt(t, s.lat, s.lon);
+  const wx = weatherAt(S.wx, t);
+
+  $('condLine').innerHTML = [
+    `<b>${dayName(t)} ${clock(t)}</b>`,
+    tide ? `Tide ${tide.height.toFixed(2)}m ${tide.direction} · flow ${Math.round(tide.rateNormalised * 100)}%` : 'tide unavailable',
+    `Sun ${light.sunAltitude.toFixed(0)}° · light window ${Math.round(light.lowLightScore * 100)}% · moon ${Math.round(light.moonFraction * 100)}%`,
+    describeWeather(wx),
+  ].filter(Boolean).join('<br>');
+
+  const usable = spotsForSite(S.spots, S.siteId);
+  const picks = planAt(usable, t, S.wx, S.mode).slice(0, 3);
+  $('picks').innerHTML = picks.length
+    ? picks.map((p, i) => renderPick(p, i === 0)).join('')
+    : '<div class="card muted">Nothing scoreable here — try the other mode, or add spots.</div>';
+
+  const wins = findWindows(usable, Date.now(), 72, S.wx, S.mode).slice(0, 5);
+  $('windows').innerHTML = wins.length
+    ? wins.map((w) => `<div class="win"><div><b>${dayName(w.start)} ${clock(w.start)}–${clock(w.end)}</b>
+        <br><span class="muted">${w.speciesName} · ${w.spotName}</span></div></div>`).join('')
+    : '<div class="muted">No standout windows in the next 3 days.</div>';
+
+  const m = S.wxMeta;
+  $('wxNote').innerHTML = !m || !m.data
+    ? `<span class="warn">No weather forecast — tide and light only.${m?.error ? ' ' + m.error : ''}</span>`
+    : `Forecast ${m.stale ? '<span class="warn">cached (offline)</span>' : 'current'}, fetched ${clock(m.fetchedAt)} · Open-Meteo CC BY 4.0`;
+}
+
+function renderPick(p, top) {
+  const est = p.spot.provisional ? '<span class="badge est">est. depth</span>' : '';
+  const pos = p.positives.slice(0, 3).map((d) =>
+    `<div class="reason plus"><span class="m">✓</span><span>${d.label} — ${Math.round(d.suitability * 100)}%</span></div>`).join('');
+  const neg = p.negatives.slice(0, 2).map((d) =>
+    `<div class="reason minus"><span class="m">✗</span><span>${d.label} — ${Math.round(d.suitability * 100)}%</span></div>`).join('');
+  return `<div class="pick ${top ? 'top' : ''}">
+    <h3>${p.speciesName}</h3>
+    <div class="where">${p.spotName}${est}</div>
+    <div class="when">${p.depthRangeM[0]}–${p.depthRangeM[1]} m · ${p.suggestedMethods[0]}</div>
+    ${pos}${neg}
+    <div class="muted" style="margin-top:8px">Confidence ${p.confidence}${
+      p.missingInputs.length ? ` · missing: ${p.missingInputs.join(', ').toLowerCase()}` : ''}</div>
+  </div>`;
+}
+
+/* ---------------------------------------------------------------- */
+
+function renderSpots() {
+  $('spotList').innerHTML = S.spots.map((s) => `
+    <div class="hrow" data-spot="${s.id}">
+      <div><b>${s.name}</b><br><span class="muted">${s.depthM}m · ${s.seabed} · ${s.coast} · current ×${s.currentAmplification}</span></div>
+      <span class="tag ${s.provisional ? 'contact' : ''}">${originLabel(s)}</span>
+    </div>`).join('');
+  $('spotList').onclick = (e) => {
+    const r = e.target.closest('[data-spot]'); if (!r) return;
+    openSpot(S.spots.find((x) => x.id === r.dataset.spot));
+  };
+}
+
+function openSpot(spot) {
+  S.editingSpot = spot;
+  $('spName').value = spot.name; $('spCoast').value = spot.coast;
+  $('spDepth').value = spot.depthM; $('spSeabed').value = spot.seabed;
+  $('spCurrent').value = spot.currentAmplification;
+  $('spDelete').hidden = spot.origin !== 'yours';
+  $('spotSheet').hidden = false;
+}
+
+async function saveSpot() {
+  const s = confirmSpot({
+    ...S.editingSpot,
+    name: $('spName').value || S.editingSpot.name,
+    coast: $('spCoast').value,
+    depthM: Number($('spDepth').value) || S.editingSpot.depthM,
+    seabed: $('spSeabed').value,
+    currentAmplification: Number($('spCurrent').value) || 1,
+  });
+  S.spots = await upsertSpot(s);
+  $('spotSheet').hidden = true; flash('Spot saved'); render();
+}
+
+async function removeSpot() {
+  if (!confirm('Delete this spot?')) return;
+  S.spots = await deleteSpot(S.editingSpot.id);
+  $('spotSheet').hidden = true; render();
+}
+
+/* ---------------------------------------------------------------- */
+
+function conditionsSnapshot(time = Date.now()) {
+  const s = site();
+  const snap = { capturedAt: Date.now(), source: 'live', missing: [] };
+  const tf = tideAt('east', time).features;
+  if (tf) {
+    snap.tideHeightM = +tf.height.toFixed(2);
+    snap.tidalMovement = +tf.rateNormalised.toFixed(3);
+    snap.tidalDirection = tf.direction;
+    snap.springNeapIndex = +tf.springNeapIndex.toFixed(3);
+    snap.hoursFromHW = +tf.hoursFromHW.toFixed(2);
+    snap.tideTimingUncertaintyMin = tf.timingUncertaintyMin;
+  } else snap.missing.push('tide');
+
+  const lf = lightFeaturesAt(time, s.lat, s.lon);
+  snap.sunAltitudeDeg = +lf.sunAltitude.toFixed(2);
+  snap.lowLightScore = +lf.lowLightScore.toFixed(3);
+  snap.moonFraction = +lf.moonFraction.toFixed(3);
+  snap.moonUp = lf.moonUp;
+
+  const w = weatherAt(S.wx, time);
+  if (w) {
+    for (const k of ['sstC','windSpeedKt','windFromDeg','swellHeightM','swellFromDeg','swellPeriodS','pressureHpa','cloudPct']) {
+      if (w[k] !== undefined) snap[k] = w[k];
+    }
+  } else {
+    snap.missing.push('sstC', 'windSpeedKt', 'swellHeightM', 'pressureHpa');
+  }
+  return snap;
+}
+
+function position(timeout = 8000) {
+  return new Promise((res) => {
+    if (!navigator.geolocation) return res(undefined);
+    navigator.geolocation.getCurrentPosition(
+      (p) => res({ lat: p.coords.latitude, lon: p.coords.longitude, accuracyM: p.coords.accuracy, precision: 'exact' }),
+      () => res(undefined), { enableHighAccuracy: true, timeout, maximumAge: 30_000 });
+  });
+}
+
+const persist = () => (S.session ? putSession(S.session) : Promise.resolve());
 
 async function doStart() {
-  const targets = [...$('targetGrid').querySelectorAll('.on')].map(
-    (b) => b.dataset.target,
-  );
-  const intensity = $('intensitySelect').value || 'normal';
-  const method = $('methodSelect').value || undefined;
-
-  state.session = startSession({
-    launchSiteId: state.siteId,
-    targetSpeciesIds: targets,
-    method,
-    intensity,
+  const targets = [...$('targetGrid').querySelectorAll('.on')].map((b) => b.dataset.target);
+  S.session = startSession({
+    launchSiteId: S.siteId, targetSpeciesIds: targets,
+    method: $('methodSelect').value || undefined,
+    intensity: $('intensitySelect').value || 'normal',
   });
-  state.session.conditions = captureConditions(state.siteId, state.session.startTime);
-  state.catches = [];
+  S.session.conditions = conditionsSnapshot(S.session.startTime);
 
-  await persist();
-  await setMeta('activeSessionId', state.session.id);
-
-  currentPosition().then(async (pos) => {
-    if (!pos || !state.session) return;
-    state.session.segments[0].position = pos;
-    await persist();
-  });
-
-  render();
+  // Record what the engine predicted, so it can grade itself later.
+  const picks = planAt(spotsForSite(S.spots, S.siteId), Date.now(), S.wx, S.mode).slice(0, 3);
+  if (picks.length) {
+    S.session.prediction = {
+      madeAt: Date.now(), engineVersion: 'scoring-1.0',
+      entries: picks.map((p) => ({
+        speciesId: p.speciesId, spotId: p.spot.id,
+        score: p.score, band: p.band, confidence: p.confidence,
+      })),
+    };
+  }
+  S.catches = [];
+  await persist(); await setMeta('activeSessionId', S.session.id);
+  position().then(async (pos) => { if (pos && S.session) { S.session.segments[0].position = pos; await persist(); } });
+  renderLog();
 }
 
 async function doEnd() {
-  if (!state.session) return;
-  if (!confirm('End this session?')) return;
-  state.session = endSession(state.session);
-  state.session.note = $('debriefNote').value || undefined;
-  const rating = Number($('ratingSelect').value);
-  if (rating) state.session.subjectiveRating = rating;
-  await persist();
-  await setMeta('activeSessionId', null);
-  const summary = summariseSession(state.session, state.catches);
-  state.session = null;
-  state.catches = [];
-  $('debriefNote').value = '';
-  render();
-  showSummary(summary);
+  if (!S.session || !confirm('End this session?')) return;
+  S.session = endSession(S.session);
+  S.session.note = $('debriefNote').value || undefined;
+  const r = Number($('ratingSelect').value); if (r) S.session.subjectiveRating = r;
+  await persist(); await setMeta('activeSessionId', null);
+  const sum = summariseSession(S.session, S.catches);
+  S.session = null; S.catches = []; $('debriefNote').value = '';
+  renderLog();
+  alert([
+    `Duration ${sum.durationHours.toFixed(1)} h · rod in water ${sum.effortHours.toFixed(1)} h`,
+    `${sum.totalCatches} fish`,
+    ...sum.species.map((c) => `${c.speciesId}: ${c.count} in ${c.targetedHours.toFixed(1)} targeted h = ${c.cpue.toFixed(2)}/h`),
+    sum.blankWithContact ? 'Blank, but contact was made — presentation, not absence.' : '',
+  ].filter(Boolean).join('\n'));
 }
 
 async function doPauseResume() {
-  if (!state.session) return;
-  const paused = state.session.segments.every((s) => s.endTime !== undefined);
-  state.session = paused
-    ? resumeEffort(state.session)
-    : pauseEffort(state.session);
-  await persist();
-  render();
+  const paused = S.session.segments.every((x) => x.endTime !== undefined);
+  S.session = paused ? resumeEffort(S.session) : pauseEffort(S.session);
+  await persist(); renderLog();
 }
 
 async function doSwitch() {
-  if (!state.session) return;
-  const targets = [...$('switchTargets').querySelectorAll('.on')].map(
-    (b) => b.dataset.target,
-  );
+  const targets = [...$('switchTargets').querySelectorAll('.on')].map((b) => b.dataset.target);
   const change = {};
   if (targets.length) change.targetSpeciesIds = targets;
-  const m = $('switchMethod').value;
-  if (m) change.method = m;
-  const d = Number($('switchDepth').value);
-  if (d) change.depthM = d;
-  state.session = switchEffort(state.session, change);
-  await persist();
-  $('switchPanel').hidden = true;
-  render();
+  if ($('switchMethod').value) change.method = $('switchMethod').value;
+  S.session = switchEffort(S.session, change);
+  await persist(); $('switchPanel').hidden = true; renderLog();
 }
 
 async function logObservation(kind) {
-  if (!state.session) return;
-  const speciesId =
-    kind === 'follow'
-      ? prompt('Which species followed? (leave blank if unsure)') || undefined
-      : undefined;
-  state.session = addObservation(state.session, {
-    time: Date.now(),
-    kind,
-    speciesId,
-  });
-  await persist();
-  render();
-  flash(`${kind} logged`);
+  if (!S.session) return;
+  const speciesId = kind === 'follow' ? (prompt('Which species followed?') || undefined) : undefined;
+  S.session = addObservation(S.session, { time: Date.now(), kind, speciesId });
+  await persist(); renderLog(); flash(`${kind} logged`);
 }
 
-/* ------------------------------------------------------------------ */
-
-function openCatch(speciesId) {
-  if (!state.session) return;
-  state.pendingSpecies = speciesId;
-  state.pendingKept = true;
-  const sp = SPECIES.find((s) => s.id === speciesId);
-  $('catchTitle').textContent = sp ? sp.name : speciesId;
-  $('catchLength').value = '';
-  $('catchDepth').value = '';
-  $('catchLure').value = '';
-  toggleKeep(true);
-  $('catchSheet').hidden = false;
-  $('catchLength').focus();
+function openCatch(id) {
+  if (!S.session) { flash('Start a session first'); return; }
+  S.pendingSpecies = id;
+  $('catchTitle').textContent = SPECIES.find((s) => s.id === id)?.name ?? id;
+  $('catchLength').value = ''; $('catchDepth').value = ''; $('catchLure').value = '';
+  toggleKeep(true); $('catchSheet').hidden = false;
 }
 
-function toggleKeep(kept) {
-  state.pendingKept = kept;
-  $('quickKeep').classList.toggle('on', kept);
-  $('quickRelease').classList.toggle('on', !kept);
+function toggleKeep(k) {
+  S.pendingKept = k;
+  $('quickKeep').classList.toggle('on', k);
+  $('quickRelease').classList.toggle('on', !k);
 }
 
 async function saveCatch() {
-  if (!state.session || !state.pendingSpecies) return;
   const time = Date.now();
-  const openSeg = state.session.segments.filter((s) => s.endTime === undefined);
-  const segmentId = openSeg.length
-    ? openSeg[openSeg.length - 1].id
-    : state.session.segments[state.session.segments.length - 1].id;
-
-  const record = {
-    id: newId('cat'),
-    schemaVersion: SCHEMA_VERSION,
-    sessionId: state.session.id,
-    segmentId,
-    time,
-    speciesId: state.pendingSpecies,
-    kept: state.pendingKept,
-    conditions: captureConditions(state.siteId, time),
+  const open = S.session.segments.filter((x) => x.endTime === undefined);
+  const segmentId = (open.length ? open[open.length - 1] : S.session.segments[S.session.segments.length - 1]).id;
+  const rec = {
+    id: newId('cat'), schemaVersion: SCHEMA_VERSION, sessionId: S.session.id, segmentId,
+    time, speciesId: S.pendingSpecies, kept: S.pendingKept, conditions: conditionsSnapshot(time),
   };
-  const len = Number($('catchLength').value);
-  if (len) record.lengthCm = len;
-  const dep = Number($('catchDepth').value);
-  if (dep) record.depthM = dep;
-  const lure = $('catchLure').value.trim();
-  if (lure) record.lure = lure;
-
-  await putCatch(record);
-  state.catches.push(record);
-  $('catchSheet').hidden = true;
-  render();
-  flash(`${record.speciesId} logged`);
-
-  // GPS is attached afterwards so it never delays the save.
-  currentPosition().then(async (pos) => {
-    if (!pos) return;
-    record.position = pos;
-    await putCatch(record);
-  });
+  const len = Number($('catchLength').value); if (len) rec.lengthCm = len;
+  const dep = Number($('catchDepth').value); if (dep) rec.depthM = dep;
+  const lure = $('catchLure').value.trim(); if (lure) rec.lure = lure;
+  await putCatch(rec); S.catches.push(rec);
+  $('catchSheet').hidden = true; renderLog(); flash(`${rec.speciesId} logged`);
+  position().then(async (p) => { if (p) { rec.position = p; await putCatch(rec); } });
 }
 
-/* ------------------------------------------------------------------ */
+function renderLog() {
+  const active = Boolean(S.session);
+  $('preSession').hidden = active; $('inSession').hidden = !active;
+  if (!active) { renderHistory(); return; }
 
-function render() {
-  const active = Boolean(state.session);
-  $('preSession').hidden = active;
-  $('inSession').hidden = !active;
-
-  const cond = captureConditions(state.siteId);
-  $('conditionsLine').textContent = describeConditions(cond) || 'conditions unavailable';
-
-  if (!active) {
-    renderHistory();
-    return;
-  }
-
-  const s = state.session;
-  const sum = summariseSession(s, state.catches);
-  const paused = s.segments.every((x) => x.endTime !== undefined);
-
-  $('elapsed').textContent = fmtDuration(Date.now() - s.startTime);
+  const sum = summariseSession(S.session, S.catches);
+  const paused = S.session.segments.every((x) => x.endTime !== undefined);
+  $('elapsed').textContent = fmt(Date.now() - S.session.startTime);
   $('effort').textContent = `${sum.effortHours.toFixed(1)} h rod in water`;
   $('catchCount').textContent = String(sum.totalCatches);
   $('pauseBtn').textContent = paused ? 'RESUME' : 'PAUSE';
-  $('pauseBtn').classList.toggle('paused', paused);
-
-  const seg = s.segments[s.segments.length - 1];
-  const names = seg.targetSpeciesIds
-    .map((id) => SPECIES.find((x) => x.id === id)?.name || id)
-    .join(', ');
-  $('currentTarget').textContent = names || 'Opportunistic';
-
-  $('cpueList').innerHTML = cpueBySpecies(s, state.catches)
-    .map(
-      (c) =>
-        `<div class="cpue"><span>${c.speciesId}</span><span>${c.count} in ${c.targetedHours.toFixed(
-          1,
-        )}h — <b>${c.cpue.toFixed(2)}/h</b></span></div>`,
-    )
-    .join('') || '<div class="muted">No effort recorded yet</div>';
-
+  const seg = S.session.segments[S.session.segments.length - 1];
+  $('currentTarget').textContent =
+    seg.targetSpeciesIds.map((i) => SPECIES.find((x) => x.id === i)?.name || i).join(', ') || 'Opportunistic';
+  $('cpueList').innerHTML = cpueBySpecies(S.session, S.catches).map((c) =>
+    `<div class="cpue"><span>${c.speciesId}</span><span>${c.count} in ${c.targetedHours.toFixed(1)}h — <b>${c.cpue.toFixed(2)}/h</b></span></div>`).join('')
+    || '<div class="muted">No effort recorded yet</div>';
   const obs = Object.entries(sum.observationCounts);
-  $('obsSummary').textContent = obs.length
-    ? obs.map(([k, v]) => `${k} ×${v}`).join(', ')
-    : 'none';
-
-  if (!$('switchTargets').innerHTML) {
-    $('switchTargets').innerHTML = SPECIES.slice(0, 9)
-      .map((x) => `<button class="chip" data-target="${x.id}">${x.name}</button>`)
-      .join('');
-    $('switchTargets').onclick = (e) => {
-      const b = e.target.closest('[data-target]');
-      if (b) b.classList.toggle('on');
-    };
-    $('switchMethod').innerHTML =
-      '<option value="">Method…</option>' +
-      METHODS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
-  }
+  $('obsSummary').textContent = obs.length ? obs.map(([k, v]) => `${k} ×${v}`).join(', ') : 'none';
 }
 
 async function renderHistory() {
   const sessions = (await allSessions()).slice(0, 20);
-  if (!sessions.length) {
-    $('history').innerHTML = '<div class="muted">No sessions logged yet.</div>';
-    return;
-  }
-  const rows = await Promise.all(
-    sessions.map(async (s) => {
-      const cs = await catchesFor(s.id);
-      const sum = summariseSession(s, cs);
-      const d = new Date(s.startTime);
-      const tag = sum.blankWithContact
-        ? '<span class="tag contact">blank + contact</span>'
-        : sum.isBlank
-          ? '<span class="tag blank">blank</span>'
-          : `<span class="tag">${sum.totalCatches} fish</span>`;
-      return `<div class="hrow"><div><b>${d.toLocaleDateString('en-NZ')}</b> ${d.toLocaleTimeString(
-        'en-NZ',
-        { hour: '2-digit', minute: '2-digit' },
-      )}<br><span class="muted">${sum.effortHours.toFixed(1)} h · ${
-        siteById(s.launchSiteId).name
-      }</span></div>${tag}</div>`;
-    }),
-  );
+  if (!sessions.length) { $('history').innerHTML = '<div class="muted">No sessions logged yet.</div>'; return; }
+  const rows = await Promise.all(sessions.map(async (s) => {
+    const sum = summariseSession(s, await catchesFor(s.id));
+    const d = new Date(s.startTime);
+    const tag = sum.blankWithContact ? '<span class="tag contact">blank + contact</span>'
+      : sum.isBlank ? '<span class="tag blank">blank</span>' : `<span class="tag">${sum.totalCatches} fish</span>`;
+    return `<div class="hrow"><div><b>${d.toLocaleDateString('en-NZ')}</b> ${clock(s.startTime)}
+      <br><span class="muted">${sum.effortHours.toFixed(1)} h</span></div>${tag}</div>`;
+  }));
   $('history').innerHTML = rows.join('');
-  const blanks = sessions.filter((s) => s.endTime).length;
-  $('historyNote').textContent = `${blanks} sessions logged. Blanks count — they are the records the model needs most.`;
+  $('historyNote').textContent = `${sessions.length} sessions. Blanks count — they are the records the model needs most.`;
 }
-
-function showSummary(sum) {
-  const lines = [
-    `Duration ${sum.durationHours.toFixed(1)} h · rod in water ${sum.effortHours.toFixed(1)} h`,
-    `${sum.totalCatches} fish`,
-    ...sum.species.map(
-      (c) => `${c.speciesId}: ${c.count} in ${c.targetedHours.toFixed(1)} targeted h = ${c.cpue.toFixed(2)}/h`,
-    ),
-  ];
-  if (sum.blankWithContact) lines.push('Blank, but contact was made — presentation, not absence.');
-  alert(lines.join('\n'));
-}
-
-/* ------------------------------------------------------------------ */
 
 async function doExport() {
-  const data = await exportAll();
-  const blob = new Blob([JSON.stringify(data, null, 2)], {
-    type: 'application/json',
-  });
+  const blob = new Blob([JSON.stringify(await exportAll(), null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `aotea-log-${new Date().toISOString().slice(0, 10)}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  a.click(); URL.revokeObjectURL(a.href);
 }
 
 async function doImport(e) {
-  const file = e.target.files?.[0];
-  if (!file) return;
-  try {
-    const r = await importAll(JSON.parse(await file.text()));
-    flash(`Imported ${r.sessions} sessions, ${r.catches} catches`);
-    render();
-  } catch (err) {
-    alert(`Import failed: ${err.message}`);
-  }
+  const f = e.target.files && e.target.files[0]; if (!f) return;
+  try { const r = await importAll(JSON.parse(await f.text())); flash(`Imported ${r.sessions} sessions`); render(); }
+  catch (err) { alert(`Import failed: ${err.message}`); }
   e.target.value = '';
 }
 
-function flash(msg) {
-  const el = $('toast');
-  el.textContent = msg;
-  el.hidden = false;
-  clearTimeout(el._t);
-  el._t = setTimeout(() => (el.hidden = true), 1800);
-}
-
-function fmtDuration(ms) {
-  const m = Math.floor(ms / 60000);
-  return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
-}
-
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
-}
-
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 boot();
