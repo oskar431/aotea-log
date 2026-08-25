@@ -18,7 +18,9 @@ import {
 } from './lib/log/session.js';
 import { SCHEMA_VERSION } from './lib/log/types.js';
 import { lightFeaturesAt } from './lib/astro.js';
-import { findWindows, initTide, planAt, spotsForSite, tideAt } from './planner.js';
+import {
+  findWindows, initTide, leaveTimeFor, planAt, spotsForSite, tideAt, tideCurve, windowFor,
+} from './planner.js';
 import { describeWeather, getForecast, weatherAt } from './weather.js';
 import {
   SEABED_TYPES, confirmSpot, deleteSpot, loadSpots, newSpot, originLabel, upsertSpot,
@@ -84,7 +86,7 @@ async function boot() {
   setInterval(() => { if (S.tab === 'Log' && S.session) renderLog(); }, 20_000);
 }
 
-function banner(msg) { const b = $('banner'); b.textContent = msg; b.hidden = false; }
+function banner(msg) { const el = $('wxNote'); if (el) el.innerHTML = `<span class="caution">${msg}</span>`; }
 function flash(msg) {
   const el = $('toast'); el.textContent = msg; el.hidden = false;
   clearTimeout(el._t); el._t = setTimeout(() => (el.hidden = true), 1800);
@@ -189,58 +191,150 @@ function render() {
   $('tabPlan').hidden = S.tab !== 'Plan';
   $('tabLog').hidden = S.tab !== 'Log';
   $('tabSpots').hidden = S.tab !== 'Spots';
-  $('pageTitle').textContent = { Plan: 'Aotea — Plan', Log: 'Aotea — Log', Spots: 'Aotea — Spots' }[S.tab];
+  $('hdrPlace').textContent = { Plan: 'Aotea', Log: 'Logbook', Spots: 'Spots' }[S.tab];
+  if (S.tab !== 'Plan') $('hdrWhen').textContent = new Date().toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' });
   if (S.tab === 'Plan') renderPlan();
   if (S.tab === 'Log') renderLog();
   if (S.tab === 'Spots') renderSpots();
 }
 
+/**
+ * Score presentation.
+ *
+ * The engine works in 0-1. We show 0-10 because a number you can argue with is
+ * more useful than a band you cannot. The mapping is mildly expansive at the
+ * top so good days separate from very good ones.
+ *
+ * It is NOT calibrated against a real distribution of days yet — that needs a
+ * year of conditions and your own results. Treat it as a strong ranking, not a
+ * probability. The dot under it marks how much the engine actually knew.
+ */
+const outOfTen = (score) => Math.max(0, Math.min(10, Math.round(Math.pow(score, 0.72) * 10 * 10) / 10));
+
+function tideCurveSvg(coast, dayStart, win, nowT) {
+  const pts = tideCurve(coast, dayStart);
+  if (!pts.length) return '';
+  const W = 340, H = 104, PAD = 6;
+  const hs = pts.map((p) => p.h);
+  const lo = Math.min(...hs), hi = Math.max(...hs);
+  const x = (t) => PAD + ((t - dayStart) / 86_400_000) * (W - PAD * 2);
+  const y = (h) => H - 18 - ((h - lo) / (hi - lo || 1)) * (H - 34);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.h).toFixed(1)}`).join('');
+  const area = `${d}L${x(pts[pts.length-1].t).toFixed(1)},${H-18}L${x(pts[0].t).toFixed(1)},${H-18}Z`;
+
+  const band = win
+    ? `<rect x="${x(win.start).toFixed(1)}" y="2" width="${Math.max(2,(x(win.end)-x(win.start))).toFixed(1)}"
+         height="${H-20}" fill="var(--buff)" opacity=".16"/>`
+    : '';
+  const nowLine = `<line x1="${x(nowT).toFixed(1)}" y1="2" x2="${x(nowT).toFixed(1)}" y2="${H-18}"
+      stroke="var(--caution)" stroke-width="1.5" stroke-dasharray="3 3"/>`;
+  const ticks = [0,6,12,18,24].map((h) => {
+    const t = dayStart + h*3_600_000;
+    return `<text x="${x(t).toFixed(1)}" y="${H-4}" fill="var(--dim)" font-size="9"
+      font-family="var(--mono)" text-anchor="${h===0?'start':h===24?'end':'middle'}">${String(h%24).padStart(2,'0')}</text>`;
+  }).join('');
+
+  return `<svg class="curve" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
+    aria-label="Tide curve for the day with the fishing window shaded">
+    ${band}
+    <path d="${area}" fill="var(--line)" opacity=".55"/>
+    <path d="${d}" fill="none" stroke="var(--buff)" stroke-width="1.75" stroke-linejoin="round"/>
+    ${nowLine}${ticks}
+  </svg>`;
+}
+
 function renderPlan() {
   const t = selectedTime();
   const s = site();
-  const tide = tideAt('east', t).features;
-  const light = lightFeaturesAt(t, s.lat, s.lon);
-  const wx = weatherAt(S.wx, t);
-
-  $('condLine').innerHTML = [
-    `<b>${dayName(t)} ${clock(t)}</b>`,
-    tide ? `Tide ${tide.height.toFixed(2)}m ${tide.direction} · flow ${Math.round(tide.rateNormalised * 100)}%` : 'tide unavailable',
-    `Sun ${light.sunAltitude.toFixed(0)}° · light window ${Math.round(light.lowLightScore * 100)}% · moon ${Math.round(light.moonFraction * 100)}%`,
-    describeWeather(wx),
-  ].filter(Boolean).join('<br>');
-
   const usable = spotsForSite(S.spots, S.siteId);
-  const picks = planAt(usable, t, S.wx, S.mode).slice(0, 3);
-  $('picks').innerHTML = picks.length
-    ? picks.map((p, i) => renderPick(p, i === 0)).join('')
-    : '<div class="card muted">Nothing scoreable here — try the other mode, or add spots.</div>';
+  const picks = planAt(usable, t, S.wx, S.mode);
 
-  const wins = findWindows(usable, Date.now(), 72, S.wx, S.mode).slice(0, 5);
-  $('windows').innerHTML = wins.length
-    ? wins.map((w) => `<div class="win"><div><b>${dayName(w.start)} ${clock(w.start)}–${clock(w.end)}</b>
-        <br><span class="muted">${w.speciesName} · ${w.spotName}</span></div></div>`).join('')
-    : '<div class="muted">No standout windows in the next 3 days.</div>';
+  $('hdrWhen').textContent = `${dayName(t)} ${clock(t)}`;
+
+  if (!picks.length) {
+    $('heroWrap').innerHTML = `<div class="card"><p class="note">Nothing worth targeting here right now.
+      Try the other trip type, or add a spot on the Spots tab.</p></div>`;
+    $('alsoWrap').innerHTML = '';
+    return;
+  }
+
+  const top = picks[0];
+  const win = windowFor(top.spot, top.speciesId, t, S.wx, S.mode);
+  const leave = win ? leaveTimeFor(s, top.spot, win.start) : null;
+  const tide = tideAt(top.spot.coast, t).features;
+  const wx = weatherAt(S.wx, t);
+  const dayStart = new Date(t); dayStart.setHours(0,0,0,0);
+
+  const est = top.spot.provisional ? ' <span class="tag est">est. depth</span>' : '';
+  const why = [
+    ...top.positives.slice(0,3).map((d) => `<div class="plus"><span class="m">+</span><span>${reasonText(d, tide, wx)}</span></div>`),
+    ...top.negatives.slice(0,2).map((d) => `<div class="minus"><span class="m">&minus;</span><span>${reasonText(d, tide, wx)}</span></div>`),
+  ].join('');
+
+  $('heroWrap').innerHTML = `
+    <div class="hero">
+      <div class="score"><span class="n">${outOfTen(top.score).toFixed(1)}</span><span class="d">/10</span></div>
+      <div class="eyebrow">Best opportunity</div>
+      <div class="species">${top.speciesName}</div>
+      <div class="spot">${top.spotName}${est}</div>
+      <div class="window">
+        <div class="t">${win ? `${clock(win.start)} – ${clock(win.end)}` : 'No clear window'}</div>
+        <div class="sub">${leave
+          ? `Leave ${s.name} by ${clock(leave.time)} &nbsp;·&nbsp; ${leave.nm.toFixed(1)} nm run`
+          : 'Conditions flat across the day'}</div>
+      </div>
+      <div class="spec">
+        <div><span>Depth</span> ${top.depthRangeM[0]}–${top.depthRangeM[1]} m</div>
+        <div><span>Method</span> ${top.suggestedMethods[0]}</div>
+      </div>
+      <div class="curveKey"><span>Tide — ${tideAt(top.spot.coast,t).port.name}</span><span>window shaded</span></div>
+      ${tideCurveSvg(top.spot.coast, dayStart.getTime(), win, Date.now())}
+      <div class="rule"></div>
+      <div class="eyebrow">Why</div>
+      <div class="why">${why}</div>
+    </div>`;
+
+  const alts = picks.slice(1, 4).map((p) => {
+    const w = windowFor(p.spot, p.speciesId, t, S.wx, S.mode);
+    return `<div class="pickB">
+      <div><div class="n">${p.speciesName}</div><div class="s">${p.spotName}</div></div>
+      <div class="w">${w ? `${clock(w.start)}–${clock(w.end)}` : '&nbsp;'}<br><span class="v">${outOfTen(p.score).toFixed(1)}</span></div>
+    </div>`;
+  }).join('');
+  $('alsoWrap').innerHTML = alts
+    ? `<div class="rule"></div><div class="eyebrow">Also worth a look</div>${alts}`
+    : '';
 
   const m = S.wxMeta;
   $('wxNote').innerHTML = !m || !m.data
-    ? `<span class="warn">No weather forecast — tide and light only.${m?.error ? ' ' + m.error : ''}</span>`
-    : `Forecast ${m.stale ? '<span class="warn">cached (offline)</span>' : 'current'}, fetched ${clock(m.fetchedAt)} · Open-Meteo CC BY 4.0`;
+    ? `<span class="caution">No weather yet — tide and light only. Tap refresh while you have signal.</span>`
+    : `${m.stale ? '<span class="caution">Cached forecast</span>' : 'Forecast'} from ${clock(m.fetchedAt)} · scores are a ranking, not a probability`;
 }
 
-function renderPick(p, top) {
-  const est = p.spot.provisional ? '<span class="badge est">est. depth</span>' : '';
-  const pos = p.positives.slice(0, 3).map((d) =>
-    `<div class="reason plus"><span class="m">✓</span><span>${d.label} — ${Math.round(d.suitability * 100)}%</span></div>`).join('');
-  const neg = p.negatives.slice(0, 2).map((d) =>
-    `<div class="reason minus"><span class="m">✗</span><span>${d.label} — ${Math.round(d.suitability * 100)}%</span></div>`).join('');
-  return `<div class="pick ${top ? 'top' : ''}">
-    <h3>${p.speciesName}</h3>
-    <div class="where">${p.spotName}${est}</div>
-    <div class="when">${p.depthRangeM[0]}–${p.depthRangeM[1]} m · ${p.suggestedMethods[0]}</div>
-    ${pos}${neg}
-    <div class="muted" style="margin-top:8px">Confidence ${p.confidence}${
-      p.missingInputs.length ? ` · missing: ${p.missingInputs.join(', ').toLowerCase()}` : ''}</div>
-  </div>`;
+/** Turn a driver into something worth reading, using live values where we have them. */
+function reasonText(d, tide, wx) {
+  const pct = Math.round(d.suitability * 100);
+  switch (d.key) {
+    case 'current':
+    case 'tidalMovement':
+      return tide
+        ? `Tide ${tide.direction === 'flood' ? 'running in' : 'running out'} at ${Math.round(tide.rateNormalised*100)}% of peak flow`
+        : `Tidal flow ${pct}%`;
+    case 'lowLight':
+      return pct > 60 ? 'Inside the low-light window' : 'Light is up — past the best of it';
+    case 'sst':
+      return wx?.sstC !== undefined ? `Water ${wx.sstC.toFixed(1)}°C` : `Water temperature ${pct}%`;
+    case 'windSea':
+      return wx?.swellHeightM !== undefined ? `Sea ${wx.swellHeightM.toFixed(1)} m` : `Sea state ${pct}%`;
+    case 'depth': return `${pct > 80 ? 'Right depth band' : 'Depth is workable'}`;
+    case 'structure': return 'Hard on the structure';
+    case 'slope': return 'Steep ground';
+    case 'seabed': return 'Bottom suits';
+    case 'season': return 'Out of their best months';
+    case 'driftControl': return wx?.windSpeedKt !== undefined ? `Drift ${Math.round(wx.windSpeedKt)} kt wind` : 'Drift control';
+    case 'pressureTrend': return 'Pressure steady';
+    default: return `${d.label} ${pct}%`;
+  }
 }
 
 /* ---------------------------------------------------------------- */

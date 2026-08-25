@@ -3,104 +3,151 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0a0e14">
-<title>Aotea Fishing</title>
+<meta name="theme-color" content="#0B1622">
+<title>Aotea</title>
 <link rel="manifest" href="./manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <style>
+/* ---------------------------------------------------------------
+   Palette and type taken from NZ marine chart convention:
+   deep-water navy, buff land tint, chart paper, and the magenta
+   charts reserve for cautions. Water features are set in italic
+   serif and soundings in tabular numerals, as on the chart itself.
+   --------------------------------------------------------------- */
+:root{
+  --deep:#0B1622; --shoal:#132434; --line:#22394D;
+  --buff:#D8C48F; --paper:#F2EFE6; --dim:#7C93A8; --caution:#E0407F;
+  --serif:Georgia,"Iowan Old Style","Times New Roman",serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-body{margin:0;background:#0a0e14;color:#e6edf3;font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-     padding:env(safe-area-inset-top) 12px 90px}
-h1{font-size:15px;letter-spacing:.14em;text-transform:uppercase;color:#7d8590;margin:14px 0 6px;font-weight:600}
-h2{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:#7d8590;margin:20px 0 8px;font-weight:600}
-.muted{color:#7d8590;font-size:13px}
-.warn{color:#f0c674}
-.card{background:#11161d;border:1px solid #21262d;border-radius:12px;padding:14px;margin:10px 0}
-.cond{font-variant-numeric:tabular-nums;color:#58a6ff;font-size:13px;padding:9px 11px;background:#0d1117;
-      border:1px solid #21262d;border-radius:8px;margin:6px 0;line-height:1.6}
-button{font:inherit;color:inherit;background:#21262d;border:1px solid #30363d;border-radius:10px;padding:13px;cursor:pointer}
-button:active{transform:scale(.97)}
-.big{width:100%;padding:22px;font-size:19px;font-weight:700;letter-spacing:.06em;border-radius:14px;margin:8px 0}
-.primary{background:#1f6feb;border-color:#388bfd}
-.danger{background:#3d1c1c;border-color:#6e2c2c;color:#ff9d9d}
+body{margin:0;background:var(--deep);color:var(--paper);font:16px/1.5 var(--sans);
+     padding:env(safe-area-inset-top) 14px 92px}
+@media (prefers-reduced-motion:no-preference){
+  .hero,.pickB{animation:rise .45s cubic-bezier(.2,.7,.3,1) both}
+  .pickB{animation-delay:.08s}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+}
+/* eyebrow: chart-style label, letterspaced small caps */
+.eyebrow{font:600 11px/1 var(--sans);letter-spacing:.22em;text-transform:uppercase;color:var(--dim)}
+.rule{height:1px;background:var(--line);margin:16px 0}
+header{display:flex;justify-content:space-between;align-items:baseline;padding:16px 0 4px}
+header .place{font:700 13px/1 var(--sans);letter-spacing:.24em;text-transform:uppercase;color:var(--buff)}
+header .when{font:400 13px/1 var(--mono);color:var(--dim)}
+
+/* ---- hero: the single answer ---- */
+.hero{padding:4px 0 0}
+.hero .species{font:600 44px/1.02 var(--sans);letter-spacing:-.02em;margin:10px 0 2px}
+.hero .spot{font:italic 400 22px/1.2 var(--serif);color:var(--buff);margin-bottom:18px}
+.score{display:flex;align-items:baseline;gap:6px;float:right;margin-top:14px}
+.score .n{font:600 40px/1 var(--mono);letter-spacing:-.03em}
+.score .d{font:400 14px/1 var(--mono);color:var(--dim)}
+.window{border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:14px 0;margin:4px 0 14px}
+.window .t{font:600 30px/1 var(--mono);letter-spacing:-.01em}
+.window .sub{font:400 13px/1.5 var(--mono);color:var(--dim);margin-top:6px}
+.spec{display:flex;gap:20px;font:400 14px/1 var(--mono);color:var(--paper);margin-bottom:16px}
+.spec span{color:var(--dim)}
+
+/* ---- tide curve: the signature ---- */
+.curve{width:100%;height:104px;display:block;margin:6px 0 2px}
+.curveKey{display:flex;justify-content:space-between;font:400 11px/1 var(--mono);color:var(--dim);margin-bottom:4px}
+
+/* ---- reasons ---- */
+.why{margin:6px 0 0}
+.why div{display:flex;gap:10px;padding:5px 0;font-size:14.5px;align-items:baseline}
+.why .m{font:600 12px/1.4 var(--mono);width:12px;flex:none}
+.why .plus .m{color:var(--buff)}
+.why .minus .m{color:var(--caution)}
+.why .minus span:last-child{color:#F0BBD2}
+
+/* ---- plan B ---- */
+.pickB{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
+.pickB .n{font:600 18px/1.2 var(--sans)}
+.pickB .s{font:italic 400 15px/1.2 var(--serif);color:var(--buff)}
+.pickB .w{font:400 13px/1.4 var(--mono);color:var(--dim);text-align:right;white-space:nowrap}
+.pickB .v{font:600 20px/1 var(--mono)}
+
+/* ---- controls ---- */
+.controls{display:flex;gap:8px;margin:10px 0}
+select,input{width:100%;padding:12px;background:var(--shoal);color:var(--paper);
+  border:1px solid var(--line);border-radius:8px;font:400 14px var(--sans)}
+button{font:inherit;color:var(--paper);background:var(--shoal);border:1px solid var(--line);
+  border-radius:8px;padding:12px;cursor:pointer}
+button:active{transform:scale(.98)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--buff);outline-offset:2px}
+.timebar{display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;-webkit-overflow-scrolling:touch}
+.timebar button{white-space:nowrap;padding:9px 14px;font:400 13px var(--mono);border-radius:16px}
+.timebar button.on{background:var(--buff);color:var(--deep);border-color:var(--buff);font-weight:600}
+.big{width:100%;padding:20px;font:700 17px/1 var(--sans);letter-spacing:.06em;border-radius:10px}
+.primary{background:var(--buff);color:var(--deep);border-color:var(--buff)}
+.danger{background:transparent;border-color:var(--caution);color:var(--caution)}
 .row{display:flex;gap:8px}.row>*{flex:1}
-.chip{padding:11px 9px;font-size:13px;border-radius:20px}
-.chip.on{background:#1f6feb;border-color:#388bfd}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.species{display:flex;flex-direction:column;align-items:center;gap:2px;padding:15px 4px;min-height:70px;justify-content:center}
-.species b{font-size:14px}.species span{font-size:10px;color:#7d8590}
-select,input{width:100%;padding:13px;background:#0d1117;color:#e6edf3;border:1px solid #30363d;border-radius:10px;font:inherit}
-.stats{display:flex;gap:10px;text-align:center;margin:10px 0}
-.stats>div{flex:1;background:#0d1117;border:1px solid #21262d;border-radius:10px;padding:11px 6px}
-.stats b{display:block;font-size:22px;font-variant-numeric:tabular-nums}
-.stats span{font-size:10px;color:#7d8590;text-transform:uppercase;letter-spacing:.08em}
-/* planner */
-.pick{background:#11161d;border:1px solid #30363d;border-radius:14px;padding:16px;margin:10px 0}
-.pick.top{border-color:#1f6feb;background:#0d1520}
-.pick h3{margin:0 0 2px;font-size:24px}
-.pick .where{color:#58a6ff;font-size:15px;margin-bottom:6px}
-.pick .when{font-variant-numeric:tabular-nums;font-size:15px;color:#e6edf3;margin-bottom:10px}
-.reason{font-size:13px;padding:3px 0;display:flex;gap:8px;align-items:flex-start}
-.reason .m{width:14px;flex:none}
-.plus .m{color:#3fb950}.minus .m{color:#d29922}
-.badge{display:inline-block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;
-       border-radius:10px;background:#21262d;color:#7d8590;margin-left:6px;vertical-align:middle}
-.badge.est{background:#3d2b12;color:#f0c674}
-.win{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #21262d}
-.win b{font-variant-numeric:tabular-nums;color:#58a6ff}
-.hrow{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid #21262d;font-size:14px}
-.tag{background:#21262d;padding:4px 10px;border-radius:14px;font-size:11px;white-space:nowrap}
-.tag.blank{background:#30363d;color:#7d8590}.tag.contact{background:#3d2b12;color:#f0c674}
-.cpue{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #21262d;font-size:14px}
-.cpue b{color:#58a6ff;font-variant-numeric:tabular-nums}
-label{display:block;font-size:11px;color:#7d8590;margin:12px 0 4px;text-transform:uppercase;letter-spacing:.08em}
-.sheet{position:fixed;inset:0;background:#0a0e14ee;backdrop-filter:blur(6px);z-index:50;
-       display:flex;flex-direction:column;justify-content:flex-end;padding:16px;overflow:auto}
-.sheet .inner{background:#161b22;border:1px solid #30363d;border-radius:16px;padding:18px}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;background:#1f6feb;
-       padding:11px 18px;border-radius:24px;z-index:80;font-size:14px}
-nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#11161dee;backdrop-filter:blur(10px);
-    border-top:1px solid #21262d;padding-bottom:env(safe-area-inset-bottom);z-index:40}
-nav button{flex:1;border:0;background:none;border-radius:0;padding:14px 4px 12px;font-size:11px;
-           letter-spacing:.08em;text-transform:uppercase;color:#7d8590}
-nav button.on{color:#58a6ff;box-shadow:inset 0 2px 0 #1f6feb}
-.timebar{display:flex;gap:6px;overflow-x:auto;padding:4px 0;margin:6px 0}
-.timebar button{white-space:nowrap;padding:9px 13px;font-size:13px;border-radius:18px}
-.timebar button.on{background:#1f6feb;border-color:#388bfd}
+.chip{padding:11px 8px;font-size:13px;border-radius:18px}
+.chip.on{background:var(--buff);color:var(--deep);border-color:var(--buff)}
+.species-btn{display:flex;flex-direction:column;align-items:center;gap:3px;padding:14px 4px;min-height:68px;justify-content:center}
+.species-btn b{font:600 14px var(--mono)}
+.species-btn span{font-size:10px;color:var(--dim)}
+label{display:block;font:600 10px/1 var(--sans);letter-spacing:.18em;text-transform:uppercase;
+  color:var(--dim);margin:14px 0 6px}
+.note{color:var(--dim);font-size:13px;line-height:1.5}
+.caution{color:var(--caution)}
+.card{background:var(--shoal);border:1px solid var(--line);border-radius:10px;padding:14px;margin:10px 0}
+.hrow{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);font-size:14px}
+.tag{font:400 11px var(--mono);color:var(--dim);border:1px solid var(--line);padding:4px 9px;border-radius:12px;white-space:nowrap}
+.tag.est{color:var(--caution);border-color:var(--caution)}
+.stats{display:flex;gap:10px;text-align:center;margin:12px 0}
+.stats>div{flex:1;border:1px solid var(--line);border-radius:10px;padding:12px 6px}
+.stats b{display:block;font:600 24px var(--mono)}
+.stats span{font:600 10px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+.cpue{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.cpue b{font-family:var(--mono);color:var(--buff)}
+.sheet{position:fixed;inset:0;background:#0B1622F2;backdrop-filter:blur(8px);z-index:50;
+  display:flex;flex-direction:column;justify-content:flex-end;padding:16px;overflow:auto}
+.sheet .inner{background:var(--shoal);border:1px solid var(--line);border-radius:14px;padding:18px}
+.sheet h2{font:600 26px var(--sans);margin:0 0 12px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:100px;background:var(--buff);
+  color:var(--deep);padding:11px 18px;border-radius:20px;z-index:80;font:600 14px var(--sans)}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:#0B1622F0;backdrop-filter:blur(12px);
+  border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:40}
+nav button{flex:1;border:0;background:none;border-radius:0;padding:15px 4px 13px;
+  font:600 10px var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
 </style>
 </head>
 <body>
 
-<h1 id="pageTitle">Aotea</h1>
-<div id="banner" class="cond warn" hidden></div>
+<header>
+  <span class="place" id="hdrPlace">Aotea</span>
+  <span class="when" id="hdrWhen"></span>
+</header>
 
-<!-- ================= PLAN ================= -->
+<!-- ===================== PLAN ===================== -->
 <section id="tabPlan">
-  <div class="row">
-    <select id="siteSelect"></select>
-    <select id="modeSelect">
+  <div class="controls">
+    <select id="siteSelect" aria-label="Launch site"></select>
+    <select id="modeSelect" aria-label="Trip type">
       <option value="inshore">Inshore</option>
       <option value="deep">Deep drop</option>
     </select>
   </div>
-  <div id="condLine" class="cond">loading…</div>
   <div class="timebar" id="timeBar"></div>
-  <div id="picks"></div>
-  <h2>Best windows — next 3 days</h2>
-  <div id="windows"><div class="muted">calculating…</div></div>
-  <p class="muted" id="wxNote"></p>
+  <div id="heroWrap"></div>
+  <div id="alsoWrap"></div>
+  <p class="note" id="wxNote"></p>
   <button id="refreshWx" style="width:100%">Refresh forecast</button>
 </section>
 
-<!-- ================= LOG ================= -->
+<!-- ===================== LOG ===================== -->
 <section id="tabLog" hidden>
   <div id="preSession">
     <div class="card">
       <label>Launch site</label><select id="logSite"></select>
-      <label>Targeting (optional)</label><div class="grid" id="targetGrid"></div>
+      <label>Targeting</label><div class="grid" id="targetGrid"></div>
       <label>Method</label><select id="methodSelect"></select>
       <label>How hard are you fishing?</label>
       <select id="intensitySelect">
@@ -110,16 +157,18 @@ nav button.on{color:#58a6ff;box-shadow:inset 0 2px 0 #1f6feb}
       </select>
     </div>
     <button id="startBtn" class="big primary">START FISHING</button>
-    <h2>Recent sessions</h2>
+    <div class="rule"></div>
+    <div class="eyebrow">Recent sessions</div>
     <div id="history"></div>
-    <p id="historyNote" class="muted"></p>
-    <h2>Backup</h2>
-    <div class="row">
-      <button id="exportBtn">Export JSON</button>
+    <p id="historyNote" class="note"></p>
+    <div class="rule"></div>
+    <div class="eyebrow">Backup</div>
+    <div class="row" style="margin-top:10px">
+      <button id="exportBtn">Export</button>
       <button onclick="document.getElementById('importFile').click()">Import</button>
     </div>
     <input type="file" id="importFile" accept="application/json" hidden>
-    <p class="muted">This export is your only backup until sync exists.</p>
+    <p class="note">Your only backup until sync exists.</p>
   </div>
 
   <div id="inSession" hidden>
@@ -127,78 +176,78 @@ nav button.on{color:#58a6ff;box-shadow:inset 0 2px 0 #1f6feb}
       <div><b id="elapsed">0h 00m</b><span>elapsed</span></div>
       <div><b id="catchCount">0</b><span>fish</span></div>
     </div>
-    <div class="muted" id="effort"></div>
-    <div class="muted">Targeting: <span id="currentTarget"></span></div>
-    <h2>Log a fish</h2>
-    <div class="grid4" id="speciesGrid"></div>
-    <h2>Observations</h2>
-    <div class="grid" id="obsGrid"></div>
-    <p class="muted">Seen: <span id="obsSummary">none</span></p>
-    <h2>Effort so far</h2>
+    <p class="note" id="effort"></p>
+    <p class="note">Targeting <span id="currentTarget"></span></p>
+    <div class="eyebrow" style="margin-top:18px">Log a fish</div>
+    <div class="grid4" id="speciesGrid" style="margin-top:8px"></div>
+    <div class="eyebrow" style="margin-top:20px">Seen</div>
+    <div class="grid" id="obsGrid" style="margin-top:8px"></div>
+    <p class="note" id="obsSummary">Nothing logged</p>
+    <div class="eyebrow" style="margin-top:20px">Effort</div>
     <div id="cpueList"></div>
-    <div class="row" style="margin-top:14px">
-      <button id="pauseBtn">PAUSE</button>
-      <button id="switchBtn">SWITCH TARGET</button>
+    <div class="row" style="margin-top:16px">
+      <button id="pauseBtn">Pause</button>
+      <button id="switchBtn">Switch target</button>
     </div>
     <div class="card" id="switchPanel" hidden>
       <label>New target</label><div class="grid" id="switchTargets"></div>
       <label>Method</label><select id="switchMethod"></select>
-      <button id="applySwitch" style="width:100%;margin-top:12px">Apply</button>
+      <button id="applySwitch" style="width:100%;margin-top:14px">Apply</button>
     </div>
-    <h2>Debrief</h2>
+    <label>Rate the session</label>
     <select id="ratingSelect">
-      <option value="">Rate the session (optional)</option>
+      <option value="">Optional</option>
       <option value="1">1 — poor</option><option value="2">2</option>
       <option value="3">3 — average</option><option value="4">4</option>
       <option value="5">5 — excellent</option>
     </select>
-    <input id="debriefNote" placeholder="Anything the forecast missed?" style="margin-top:8px">
-    <button id="endBtn" class="big danger">END SESSION</button>
+    <label>Anything the forecast missed?</label>
+    <input id="debriefNote" placeholder="Optional">
+    <button id="endBtn" class="big danger" style="margin-top:16px">END SESSION</button>
   </div>
 </section>
 
-<!-- ================= SPOTS ================= -->
+<!-- ===================== SPOTS ===================== -->
 <section id="tabSpots" hidden>
-  <p class="muted">Seeded areas are real named features, but their depth and bottom
-  type are <b>estimates</b>. Correct them and the recommendations sharpen immediately —
-  you know these places, the app does not.</p>
-  <button id="addSpot" style="width:100%;margin:8px 0">+ Add your own spot</button>
+  <p class="note">Named areas are real. Their depth and bottom are <span class="caution">estimates</span> —
+  correct them and the recommendations sharpen straight away. You know these places; the app doesn't.</p>
+  <button id="addSpot" style="width:100%;margin:12px 0">Add a spot</button>
   <div id="spotList"></div>
 </section>
 
 <div id="catchSheet" class="sheet" hidden>
   <div class="inner">
-    <h1 id="catchTitle" style="margin-top:0"></h1>
+    <h2 id="catchTitle"></h2>
     <div class="row">
       <button id="quickKeep" class="chip on">Kept</button>
       <button id="quickRelease" class="chip">Released</button>
     </div>
-    <label>Length (cm)</label><input id="catchLength" type="number" inputmode="numeric" placeholder="optional">
-    <label>Depth (m)</label><input id="catchDepth" type="number" inputmode="numeric" placeholder="optional">
-    <label>Lure / bait</label><input id="catchLure" placeholder="optional">
-    <div class="row" style="margin-top:16px">
+    <label>Length (cm)</label><input id="catchLength" type="number" inputmode="numeric" placeholder="Optional">
+    <label>Depth (m)</label><input id="catchDepth" type="number" inputmode="numeric" placeholder="Optional">
+    <label>Lure or bait</label><input id="catchLure" placeholder="Optional">
+    <div class="row" style="margin-top:18px">
       <button id="cancelCatch">Cancel</button>
-      <button id="saveCatch" class="primary" style="font-weight:700">SAVE</button>
+      <button id="saveCatch" class="primary">Save</button>
     </div>
-    <p class="muted" style="margin-bottom:0">Tide, light and moon captured automatically.</p>
+    <p class="note" style="margin-bottom:0">Tide, light and moon recorded automatically.</p>
   </div>
 </div>
 
 <div id="spotSheet" class="sheet" hidden>
   <div class="inner">
-    <h1 style="margin-top:0">Spot</h1>
+    <h2>Spot</h2>
     <label>Name</label><input id="spName">
     <label>Coast</label>
     <select id="spCoast"><option value="east">East</option><option value="west">West</option>
       <option value="north">North</option><option value="south">South</option></select>
     <label>Depth (m)</label><input id="spDepth" type="number" inputmode="numeric">
     <label>Bottom</label><select id="spSeabed"></select>
-    <label>Current strength (0.5 sheltered → 2.0 headland)</label>
+    <label>Current — 0.5 sheltered bay, 2.0 headland run</label>
     <input id="spCurrent" type="number" step="0.1" inputmode="decimal">
-    <div class="row" style="margin-top:16px">
+    <div class="row" style="margin-top:18px">
       <button id="spDelete" class="danger">Delete</button>
       <button id="spCancel">Cancel</button>
-      <button id="spSave" class="primary" style="font-weight:700">SAVE</button>
+      <button id="spSave" class="primary">Save</button>
     </div>
   </div>
 </div>
