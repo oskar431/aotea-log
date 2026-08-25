@@ -24,6 +24,21 @@ import { assess, rankOptions } from './lib/scoring.js';
 import { ALL_SPECIES } from './lib/species.js';
 import { pressureTrend, weatherAt } from './weather.js';
 
+/**
+ * Calendar month in New Zealand, 1-12.
+ *
+ * Species seasonality is keyed on this. Reading it from the device's own
+ * calendar puts the whole seasonal model a day out whenever the phone is on a
+ * different date to Aotea — which, at UTC+12/13, is most of the day for
+ * anywhere in the Americas or Europe. It only bites at a month boundary, and
+ * it bites silently.
+ */
+export function nzMonth(ms) {
+  return Number(new Intl.DateTimeFormat('en-NZ', {
+    timeZone: 'Pacific/Auckland', month: 'numeric',
+  }).format(new Date(ms)));
+}
+
 let standard = null;
 const derived = new Map();
 
@@ -69,7 +84,7 @@ export function momentFor(spot, time, wxRows) {
 
   const moment = {
     time,
-    month: new Date(time).getMonth() + 1,
+    month: nzMonth(time),
     tidalMovement: tf ? tf.rateNormalised : 0.5,
     springNeapIndex: tf ? tf.springNeapIndex : 0.5,
     lowLight: lf.lowLightScore,

@@ -25,6 +25,7 @@ import { describeWeather, getForecast, weatherAt } from './weather.js';
 import {
   SEABED_TYPES, confirmSpot, deleteSpot, loadSpots, newSpot, originLabel, upsertSpot,
 } from './spots.js';
+import { readChart } from './bathymetry.js';
 
 const SITES = {
   medlands: { id: 'medlands', name: 'Medlands Beach', lat: -36.2667, lon: 175.4833 },
@@ -181,6 +182,14 @@ function wireUi() {
   $('spCancel').onclick = () => ($('spotSheet').hidden = true);
   $('spSave').onclick = saveSpot;
   $('spDelete').onclick = removeSpot;
+  $('spReadChart').onclick = doReadChart;
+  $('spUseGps').onclick = async () => {
+    $('spChartOut').textContent = 'Getting a fix…';
+    const p = await position();
+    if (!p) { $('spChartOut').innerHTML = '<span class="caution">No GPS fix.</span>'; return; }
+    $('spLat').value = p.lat.toFixed(4); $('spLon').value = p.lon.toFixed(4);
+    $('spChartOut').textContent = `Position set (±${Math.round(p.accuracyM)} m). Now read the seabed.`;
+  };
 
   buildSpeciesBar();
 
@@ -296,7 +305,7 @@ function renderPlan() {
   const usable = spotsForSite(S.spots, S.siteId);
   const all = planAt(usable, t, S.wx, S.mode);
 
-  $('hdrWhen').textContent = `${dayName(t)} ${clock(t)}`;
+  $('hdrWhen').innerHTML = `${dayName(t)} <b>${clock(t)}</b> NZ`;
 
   // Filter to the species you asked for. 'any' keeps the best pairing per spot.
   let rows;
@@ -398,8 +407,9 @@ function reasonText(d, tide, wx) {
 function renderSpots() {
   $('spotList').innerHTML = S.spots.map((s) => `
     <div class="hrow" data-spot="${s.id}">
-      <div><b>${s.name}</b><br><span class="muted">${s.depthM}m · ${s.seabed} · ${s.coast} · current ×${s.currentAmplification}</span></div>
-      <span class="tag ${s.provisional ? 'contact' : ''}">${originLabel(s)}</span>
+      <div><b>${s.name}</b><br><span class="note">${s.depthM} m · ${s.seabed}${
+        s.slopeDeg !== undefined ? ` · ${s.slopeDeg}° slope` : ''} · current ×${s.currentAmplification}</span></div>
+      <span class="tag ${s.bathySource === 'chart' ? '' : 'est'}">${s.bathySource === 'chart' ? 'from chart' : originLabel(s)}</span>
     </div>`).join('');
   $('spotList').onclick = (e) => {
     const r = e.target.closest('[data-spot]'); if (!r) return;
@@ -407,8 +417,40 @@ function renderSpots() {
   };
 }
 
+/**
+ * Read real seabed shape from the chart contour service.
+ *
+ * Only fills what the chart can actually tell us. Bottom type is an inference
+ * from shape, so it is offered but flagged — if you already set it, yours wins.
+ */
+async function doReadChart() {
+  const lat = Number($('spLat').value), lon = Number($('spLon').value);
+  if (!lat || !lon) { $('spChartOut').innerHTML = '<span class="caution">Set a position first.</span>'; return; }
+  $('spChartOut').textContent = 'Reading contours…';
+  try {
+    const sea = await readChart(lat, lon);
+    if (!sea) {
+      $('spChartOut').innerHTML = '<span class="caution">Too few contours here to say anything useful. Enter values yourself.</span>';
+      return;
+    }
+    $('spDepth').value = sea.depthM;
+    $('spSeabed').value = sea.seabed;
+    $('spCurrent').value = sea.currentAmplification;
+    S.editingSpot = { ...S.editingSpot, slopeDeg: sea.slopeDeg, distToStructureM: sea.distToStructureM, rugosity: sea.rugosity, bathySource: 'chart' };
+    $('spChartOut').innerHTML =
+      `Chart: <b>${sea.depthM} m</b>, slope <b>${sea.slopeDeg}°</b>, biggest drop-off nearby <b>${sea.dropOffM} m</b>,
+       structure <b>${sea.distToStructureM} m</b> away. Bottom type is inferred from shape — change it if you know better.`;
+  } catch (err) {
+    $('spChartOut').innerHTML = `<span class="caution">Couldn't reach the chart service (${err.message}). Needs signal.</span>`;
+  }
+}
+
 function openSpot(spot) {
   S.editingSpot = spot;
+  $('spLat').value = spot.lat.toFixed(4); $('spLon').value = spot.lon.toFixed(4);
+  $('spChartOut').textContent = spot.bathySource === 'chart'
+    ? 'Depth and slope came from chart contours.'
+    : 'Pulls real depth contours for this position and fills the fields below.';
   $('spName').value = spot.name; $('spCoast').value = spot.coast;
   $('spDepth').value = spot.depthM; $('spSeabed').value = spot.seabed;
   $('spCurrent').value = spot.currentAmplification;
@@ -420,6 +462,8 @@ async function saveSpot() {
   const s = confirmSpot({
     ...S.editingSpot,
     name: $('spName').value || S.editingSpot.name,
+    lat: Number($('spLat').value) || S.editingSpot.lat,
+    lon: Number($('spLon').value) || S.editingSpot.lon,
     coast: $('spCoast').value,
     depthM: Number($('spDepth').value) || S.editingSpot.depthM,
     seabed: $('spSeabed').value,
@@ -602,7 +646,7 @@ async function renderHistory() {
     const d = new Date(s.startTime);
     const tag = sum.blankWithContact ? '<span class="tag contact">blank + contact</span>'
       : sum.isBlank ? '<span class="tag blank">blank</span>' : `<span class="tag">${sum.totalCatches} fish</span>`;
-    return `<div class="hrow"><div><b>${d.toLocaleDateString('en-NZ')}</b> ${clock(s.startTime)}
+    return `<div class="hrow"><div><b>${d.toLocaleDateString('en-NZ', { timeZone: NZ })}</b> ${clock(s.startTime)}
       <br><span class="muted">${sum.effortHours.toFixed(1)} h</span></div>${tag}</div>`;
   }));
   $('history').innerHTML = rows.join('');

@@ -37,6 +37,7 @@ body{margin:0;background:var(--deep);color:var(--paper);font:16px/1.5 var(--sans
 header{display:flex;justify-content:space-between;align-items:baseline;padding:16px 0 4px}
 header .place{font:700 13px/1 var(--sans);letter-spacing:.24em;text-transform:uppercase;color:var(--buff)}
 header .when{font:400 13px/1 var(--mono);color:var(--dim)}
+header .when b{color:var(--buff);font-weight:400}
 
 /* ---- hero: the single answer ---- */
 .hero{padding:4px 0 0}
@@ -248,10 +249,17 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
 <div id="spotSheet" class="sheet" hidden>
   <div class="inner">
     <h2>Spot</h2>
+    <button id="spReadChart" style="width:100%;margin-bottom:4px">Read seabed from chart</button>
+    <p class="note" id="spChartOut">Pulls real depth contours for this position and fills the fields below.</p>
     <label>Name</label><input id="spName">
     <label>Coast</label>
     <select id="spCoast"><option value="east">East</option><option value="west">West</option>
       <option value="north">North</option><option value="south">South</option></select>
+    <div class="row">
+      <div><label>Latitude</label><input id="spLat" type="number" step="0.0001" inputmode="decimal"></div>
+      <div><label>Longitude</label><input id="spLon" type="number" step="0.0001" inputmode="decimal"></div>
+    </div>
+    <button id="spUseGps" style="width:100%;margin-top:8px">Use my position</button>
     <label>Depth (m)</label><input id="spDepth" type="number" inputmode="numeric">
     <label>Bottom</label><select id="spSeabed"></select>
     <label>Current — 0.5 sheltered bay, 2.0 headland run</label>
