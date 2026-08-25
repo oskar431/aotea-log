@@ -84,8 +84,10 @@ function mergeHourly(wx, sea) {
     const h = wx.hourly;
     const s = sea?.hourly;
     return {
-      // Local Pacific/Auckland wall time from the API, parsed as epoch below.
-      t: Date.parse(t + ':00'),
+      // The API returns Pacific/Auckland wall time. Date.parse without a zone
+      // uses the DEVICE zone, which is wrong whenever the phone is not on NZ
+      // time. Attach the correct offset explicitly.
+      t: parseNzWallTime(t),
       iso: t,
       airTempC: h.temperature_2m?.[i],
       pressureHpa: h.pressure_msl?.[i],
@@ -101,6 +103,16 @@ function mergeHourly(wx, sea) {
       sstC: j !== undefined ? s.sea_surface_temperature?.[j] : undefined,
     };
   });
+}
+
+/** Parse a Pacific/Auckland wall-clock string (YYYY-MM-DDTHH:mm) to epoch ms. */
+export function parseNzWallTime(str) {
+  const naive = Date.parse(str + ':00Z'); // treat as UTC first
+  // NZ is UTC+12 or +13; resolve which by asking the tz database.
+  const probe = new Date(naive);
+  const asNz = new Date(probe.toLocaleString('en-US', { timeZone: 'Pacific/Auckland' }));
+  const asUtc = new Date(probe.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return naive - (asNz.getTime() - asUtc.getTime());
 }
 
 /** Nearest hourly row to a time, or null. */

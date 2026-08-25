@@ -59,7 +59,7 @@ const OBSERVATIONS = [
 
 const $ = (id) => document.getElementById(id);
 const S = {
-  tab: 'Plan', siteId: 'medlands', mode: 'inshore', offset: 0,
+  tab: 'Plan', siteId: 'medlands', mode: 'inshore', offset: 0, species: 'any',
   spots: [], wx: null, wxMeta: null, session: null, catches: [],
   pendingSpecies: null, pendingKept: true, editingSpot: null,
 };
@@ -92,8 +92,36 @@ function flash(msg) {
   clearTimeout(el._t); el._t = setTimeout(() => (el.hidden = true), 1800);
 }
 const site = () => SITES[S.siteId] ?? SITES.medlands;
-const clock = (ms) => new Date(ms).toLocaleTimeString('en-NZ', { hour: '2-digit', minute: '2-digit' });
-const dayName = (ms) => new Date(ms).toLocaleDateString('en-NZ', { weekday: 'short' });
+const NZ = 'Pacific/Auckland';
+/**
+ * All times are New Zealand time, always. Formatting from the device's own
+ * timezone looks right when you are at Aotea and is silently an hour or more
+ * out the moment you are not — or when the phone has not caught up with
+ * daylight saving. One island, one clock.
+ */
+const clock = (ms) => new Date(ms).toLocaleTimeString('en-NZ',
+  { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: NZ });
+const dayName = (ms) => new Date(ms).toLocaleDateString('en-NZ', { weekday: 'short', timeZone: NZ });
+
+/** Epoch ms of NZ midnight for the day containing `ms`, offset by `addDays`. */
+function nzMidnight(ms, addDays = 0) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: NZ, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(ms));
+  const g = (t) => Number(parts.find((p) => p.type === t).value);
+  const guess = Date.UTC(g('year'), g('month') - 1, g('day') + addDays, 12);
+  // Solve for the instant whose NZ wall clock is 00:00 on that date.
+  const off = nzOffsetMs(guess);
+  return Date.UTC(g('year'), g('month') - 1, g('day') + addDays) - off;
+}
+
+/** NZ UTC offset in ms at an instant, read from the runtime's own tz database. */
+function nzOffsetMs(ms) {
+  const d = new Date(ms);
+  const local = new Date(d.toLocaleString('en-US', { timeZone: NZ }));
+  const utc = new Date(d.toLocaleString('en-US', { timeZone: 'UTC' }));
+  return local.getTime() - utc.getTime();
+}
 const fmt = (ms) => { const m = Math.floor(ms / 60000); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 
 /* ---------------------------------------------------------------- */
@@ -117,7 +145,7 @@ function wireUi() {
     await setMeta('lastSite', S.siteId); await refreshWeather(false); render();
   };
   $('logSite').onchange = (e) => { S.siteId = e.target.value; $('siteSelect').value = S.siteId; };
-  $('modeSelect').onchange = (e) => { S.mode = e.target.value; renderPlan(); };
+  $('modeSelect').onchange = (e) => { S.mode = e.target.value; S.species = 'any'; buildSpeciesBar(); renderPlan(); };
   $('refreshWx').onclick = async () => { flash('Fetching forecast…'); await refreshWeather(true); renderPlan(); };
 
   const targetHtml = SPECIES.slice(0, 9).map((s) => `<button class="chip" data-target="${s.id}">${s.name}</button>`).join('');
@@ -154,12 +182,30 @@ function wireUi() {
   $('spSave').onclick = saveSpot;
   $('spDelete').onclick = removeSpot;
 
+  buildSpeciesBar();
+
   const opts = [['Now', 0], ['+3h', 3], ['+6h', 6], ['Tomorrow dawn', 'dawn1'], ['Day 2 dawn', 'dawn2'], ['Day 3 dawn', 'dawn3']];
   $('timeBar').innerHTML = opts.map(([l, v], i) => `<button data-off="${v}" class="${i === 0 ? 'on' : ''}">${l}</button>`).join('');
   $('timeBar').onclick = (e) => {
     const b = e.target.closest('[data-off]'); if (!b) return;
     S.offset = b.dataset.off;
     [...$('timeBar').children].forEach((c) => c.classList.toggle('on', c === b));
+    renderPlan();
+  };
+}
+
+/** Species chips, scoped to the selected trip type. You choose; it ranks. */
+function buildSpeciesBar() {
+  const inMode = S.mode === 'deep'
+    ? ['hapuku', 'bass', 'bluenose']
+    : ['snapper', 'kingfish'];
+  const opts = [['Any', 'any'], ...inMode.map((id) => [speciesName(id), id])];
+  $('speciesBar').innerHTML = opts.map(([label, id]) =>
+    `<button data-sp="${id}" class="${S.species === id ? 'on' : ''}">${label}</button>`).join('');
+  $('speciesBar').onclick = (e) => {
+    const b = e.target.closest('[data-sp]'); if (!b) return;
+    S.species = b.dataset.sp;
+    [...$('speciesBar').children].forEach((c) => c.classList.toggle('on', c === b));
     renderPlan();
   };
 }
@@ -177,10 +223,10 @@ function selectedTime() {
   const off = String(S.offset);
   if (/^\d+$/.test(off)) return Date.now() + Number(off) * 3_600_000;
   const day = Number(off.replace('dawn', ''));
-  const d = new Date(); d.setDate(d.getDate() + day); d.setHours(0, 0, 0, 0);
+  const base = nzMidnight(Date.now(), day);
   const s = site();
-  let best = d.getTime() + 6 * 3_600_000, bestScore = -1;
-  for (let t = d.getTime() + 3 * 3_600_000; t < d.getTime() + 11 * 3_600_000; t += 15 * 60_000) {
+  let best = base + 6 * 3_600_000, bestScore = -1;
+  for (let t = base + 3 * 3_600_000; t < base + 11 * 3_600_000; t += 15 * 60_000) {
     const v = lightFeaturesAt(t, s.lat, s.lon).lowLightScore;
     if (v > bestScore) { bestScore = v; best = t; }
   }
@@ -192,7 +238,8 @@ function render() {
   $('tabLog').hidden = S.tab !== 'Log';
   $('tabSpots').hidden = S.tab !== 'Spots';
   $('hdrPlace').textContent = { Plan: 'Aotea', Log: 'Logbook', Spots: 'Spots' }[S.tab];
-  if (S.tab !== 'Plan') $('hdrWhen').textContent = new Date().toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' });
+  if (S.tab !== 'Plan') $('hdrWhen').textContent =
+    new Date().toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', timeZone: NZ });
   if (S.tab === 'Plan') renderPlan();
   if (S.tab === 'Log') renderLog();
   if (S.tab === 'Spots') renderSpots();
@@ -247,69 +294,78 @@ function renderPlan() {
   const t = selectedTime();
   const s = site();
   const usable = spotsForSite(S.spots, S.siteId);
-  const picks = planAt(usable, t, S.wx, S.mode);
+  const all = planAt(usable, t, S.wx, S.mode);
 
   $('hdrWhen').textContent = `${dayName(t)} ${clock(t)}`;
 
-  if (!picks.length) {
-    $('heroWrap').innerHTML = `<div class="card"><p class="note">Nothing worth targeting here right now.
-      Try the other trip type, or add a spot on the Spots tab.</p></div>`;
-    $('alsoWrap').innerHTML = '';
+  // Filter to the species you asked for. 'any' keeps the best pairing per spot.
+  let rows;
+  if (S.species === 'any') {
+    const seen = new Set();
+    rows = all.filter((r) => (seen.has(r.spot.id) ? false : seen.add(r.spot.id)));
+  } else {
+    rows = all.filter((r) => r.speciesId === S.species);
+  }
+  rows = rows.slice(0, 6);
+
+  if (!rows.length) {
+    const name = S.species === 'any' ? 'anything' : speciesName(S.species);
+    $('resultsWrap').innerHTML = `<div class="card"><p class="note">
+      No ${name} scoring here at this time — out of season, wrong water temperature,
+      or no spot in the right depth. Try another time or the other trip type.</p></div>`;
     return;
   }
 
-  const top = picks[0];
-  const win = windowFor(top.spot, top.speciesId, t, S.wx, S.mode);
-  const leave = win ? leaveTimeFor(s, top.spot, win.start) : null;
-  const tide = tideAt(top.spot.coast, t).features;
-  const wx = weatherAt(S.wx, t);
-  const dayStart = new Date(t); dayStart.setHours(0,0,0,0);
-
-  const est = top.spot.provisional ? ' <span class="tag est">est. depth</span>' : '';
-  const why = [
-    ...top.positives.slice(0,3).map((d) => `<div class="plus"><span class="m">+</span><span>${reasonText(d, tide, wx)}</span></div>`),
-    ...top.negatives.slice(0,2).map((d) => `<div class="minus"><span class="m">&minus;</span><span>${reasonText(d, tide, wx)}</span></div>`),
-  ].join('');
-
-  $('heroWrap').innerHTML = `
-    <div class="hero">
-      <div class="score"><span class="n">${outOfTen(top.score).toFixed(1)}</span><span class="d">/10</span></div>
-      <div class="eyebrow">Best opportunity</div>
-      <div class="species">${top.speciesName}</div>
-      <div class="spot">${top.spotName}${est}</div>
-      <div class="window">
-        <div class="t">${win ? `${clock(win.start)} – ${clock(win.end)}` : 'No clear window'}</div>
-        <div class="sub">${leave
-          ? `Leave ${s.name} by ${clock(leave.time)} &nbsp;·&nbsp; ${leave.nm.toFixed(1)} nm run`
-          : 'Conditions flat across the day'}</div>
+  $('resultsWrap').innerHTML = rows.map((r, i) => {
+    const win = windowFor(r.spot, r.speciesId, t, S.wx, S.mode);
+    const leave = win ? leaveTimeFor(s, r.spot, win.start) : null;
+    const tide = tideAt(r.spot.coast, t).features;
+    const wx = weatherAt(S.wx, t);
+    const est = r.spot.provisional ? ' <span class="tag est">est</span>' : '';
+    const why = [
+      ...r.positives.slice(0, 3).map((d) => `<div class="plus"><span class="m">+</span><span>${reasonText(d, tide, wx)}</span></div>`),
+      ...r.negatives.slice(0, 2).map((d) => `<div class="minus"><span class="m">&minus;</span><span>${reasonText(d, tide, wx)}</span></div>`),
+    ].join('');
+    return `<div class="res" data-i="${i}" aria-expanded="${i === 0}" tabindex="0" role="button">
+      <div class="head">
+        <div>
+          ${S.species === 'any' ? `<div class="sp">${r.speciesName}</div>` : ''}
+          <div class="place">${r.spotName}${est}</div>
+        </div>
+        <div class="val">${outOfTen(r.score).toFixed(1)}</div>
       </div>
-      <div class="spec">
-        <div><span>Depth</span> ${top.depthRangeM[0]}–${top.depthRangeM[1]} m</div>
-        <div><span>Method</span> ${top.suggestedMethods[0]}</div>
+      <div class="meta">
+        <span>${win ? `${clock(win.start)}–${clock(win.end)}` : 'no clear window'}</span>
+        <span>${r.depthRangeM[0]}–${r.depthRangeM[1]} m</span>
       </div>
-      <div class="curveKey"><span>Tide — ${tideAt(top.spot.coast,t).port.name}</span><span>window shaded</span></div>
-      ${tideCurveSvg(top.spot.coast, dayStart.getTime(), win, Date.now())}
-      <div class="rule"></div>
-      <div class="eyebrow">Why</div>
-      <div class="why">${why}</div>
-    </div>`;
-
-  const alts = picks.slice(1, 4).map((p) => {
-    const w = windowFor(p.spot, p.speciesId, t, S.wx, S.mode);
-    return `<div class="pickB">
-      <div><div class="n">${p.speciesName}</div><div class="s">${p.spotName}</div></div>
-      <div class="w">${w ? `${clock(w.start)}–${clock(w.end)}` : '&nbsp;'}<br><span class="v">${outOfTen(p.score).toFixed(1)}</span></div>
+      <div class="body">
+        <div class="spec" style="margin:12px 0 6px">
+          <div><span>Leave</span> ${leave ? clock(leave.time) : '—'}</div>
+          <div><span>Run</span> ${leave ? leave.nm.toFixed(1) + ' nm' : '—'}</div>
+          <div><span>Method</span> ${r.suggestedMethods[0]}</div>
+        </div>
+        ${i === 0 ? `<div class="curveKey"><span>Tide — ${tideAt(r.spot.coast, t).port.name}</span><span>window shaded</span></div>
+          ${tideCurveSvg(r.spot.coast, nzMidnight(t), win, Date.now())}` : ''}
+        <div class="why">${why}</div>
+      </div>
+      <div class="chev">${i === 0 ? '' : 'tap for detail'}</div>
     </div>`;
   }).join('');
-  $('alsoWrap').innerHTML = alts
-    ? `<div class="rule"></div><div class="eyebrow">Also worth a look</div>${alts}`
-    : '';
+
+  $('resultsWrap').onclick = (e) => {
+    const row = e.target.closest('.res'); if (!row) return;
+    const open = row.getAttribute('aria-expanded') === 'true';
+    row.setAttribute('aria-expanded', String(!open));
+    row.querySelector('.chev').textContent = open ? 'tap for detail' : '';
+  };
 
   const m = S.wxMeta;
   $('wxNote').innerHTML = !m || !m.data
     ? `<span class="caution">No weather yet — tide and light only. Tap refresh while you have signal.</span>`
-    : `${m.stale ? '<span class="caution">Cached forecast</span>' : 'Forecast'} from ${clock(m.fetchedAt)} · scores are a ranking, not a probability`;
+    : `${m.stale ? '<span class="caution">Cached forecast</span>' : 'Forecast'} ${clock(m.fetchedAt)} · NZ time · ranking, not a probability`;
 }
+
+const speciesName = (id) => (SPECIES.find((x) => x.id === id) || {}).name || id;
 
 /** Turn a driver into something worth reading, using live values where we have them. */
 function reasonText(d, tide, wx) {

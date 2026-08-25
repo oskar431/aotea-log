@@ -63,6 +63,18 @@ header .when{font:400 13px/1 var(--mono);color:var(--dim)}
 .why .minus .m{color:var(--caution)}
 .why .minus span:last-child{color:#F0BBD2}
 
+/* ---- result rows: user picks the species, this ranks the places ---- */
+.res{border-bottom:1px solid var(--line);padding:14px 0;cursor:pointer}
+.res:first-child{border-top:1px solid var(--line)}
+.res .head{display:flex;justify-content:space-between;align-items:baseline;gap:14px}
+.res .place{font:italic 400 21px/1.15 var(--serif);color:var(--paper)}
+.res .sp{font:600 13px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--buff);margin-bottom:4px}
+.res .val{font:600 26px/1 var(--mono);flex:none}
+.res .meta{display:flex;gap:16px;font:400 13px/1 var(--mono);color:var(--dim);margin-top:9px}
+.res .body{margin-top:14px}
+.res[aria-expanded="false"] .body{display:none}
+.res .chev{font:400 11px var(--mono);color:var(--dim);margin-top:8px}
+
 /* ---- plan B ---- */
 .pickB{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
 .pickB .n{font:600 18px/1.2 var(--sans)}
@@ -135,9 +147,9 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
       <option value="deep">Deep drop</option>
     </select>
   </div>
+  <div class="timebar" id="speciesBar"></div>
   <div class="timebar" id="timeBar"></div>
-  <div id="heroWrap"></div>
-  <div id="alsoWrap"></div>
+  <div id="resultsWrap"></div>
   <p class="note" id="wxNote"></p>
   <button id="refreshWx" style="width:100%">Refresh forecast</button>
 </section>
