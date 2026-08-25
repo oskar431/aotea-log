@@ -79,37 +79,49 @@ header .when b{color:var(--buff);font-weight:400}
 .legend{display:flex;justify-content:center;gap:14px;font:400 10px var(--mono);color:var(--dim);margin:2px 0 8px}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 
-/* ---- the chain: conditions, side, species, mark. One answer, in order. ---- */
-.chain{margin:14px 0 4px}
-.now{display:flex;align-items:baseline;gap:10px;padding:0 0 14px;border-bottom:1px solid var(--line)}
-.now .big{font:600 17px/1 var(--mono)}
-.now .sm{font:400 13px/1 var(--mono);color:var(--dim)}
-.link{position:relative;padding:18px 0 18px 34px;border-bottom:1px solid var(--line)}
-.link:last-child{border-bottom:0}
-.link .n{position:absolute;left:0;top:20px;width:20px;height:20px;border-radius:50%;
-  border:1px solid var(--line);color:var(--dim);font:600 10px/19px var(--mono);text-align:center}
-.link.done .n{border-color:var(--buff);color:var(--buff)}
-.link .k{font:600 10px/1 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--dim);display:block;margin-bottom:7px}
-.link .v{font:600 27px/1.1 var(--sans);letter-spacing:-.02em;display:block}
-.link .v em{font:italic 400 26px/1.1 var(--serif);color:var(--buff)}
-.link .sub{font:400 13.5px/1.5 var(--sans);color:var(--dim);display:block;margin-top:7px}
-.link .chg{position:absolute;right:0;top:18px;font:400 11px/1 var(--mono);color:var(--dim);
-  background:none;border:1px solid var(--line);border-radius:12px;padding:6px 11px}
-.link.final .v{color:var(--buff)}
-.link .when{font:600 21px/1 var(--mono);display:block;margin-top:10px}
-.link .go{font:400 13px/1.5 var(--mono);color:var(--dim);display:block;margin-top:6px}
-.moreBar{display:flex;gap:7px;margin:18px 0 0}
-.moreBar button{flex:1;font:600 11px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;
-  color:var(--dim);padding:13px 4px}
-.moreBar button.on{color:var(--buff);border-color:var(--buff)}
-.drawer{margin-top:12px;padding-top:6px;border-top:1px solid var(--line)}
-.opt{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0;
-  border-bottom:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left}
-.opt .a{font:600 15px/1.2 var(--sans)}
-.opt .b{font:400 12px/1.3 var(--mono);color:var(--dim);display:block;margin-top:4px}
-.opt .c{font:600 19px/1 var(--mono);color:var(--buff);flex:none}
-.opt.on{border-bottom-color:var(--buff)}
-.opt.on .a{color:var(--buff)}
+/* ---- conditions dashboard ---- */
+.nowBar{display:flex;flex-wrap:wrap;gap:0 22px;padding:16px 0 14px;border-bottom:1px solid var(--line)}
+.nowBar div{display:flex;flex-direction:column;gap:3px}
+.nowBar .k{font:600 9px/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+.nowBar .v{font:600 21px/1 var(--mono)}
+.nowBar .v small{font:400 11px var(--mono);color:var(--dim)}
+
+.shelter{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.shRow{display:flex;align-items:center;gap:12px;padding:12px 13px;border-radius:9px;
+  border:1px solid var(--line);background:transparent;width:100%;text-align:left}
+.shRow.best{border-color:var(--buff);background:var(--shoal)}
+.shRow .bar{width:5px;align-self:stretch;border-radius:3px;flex:none}
+.shRow .nm{flex:1;font:600 15px/1.2 var(--sans)}
+.shRow .rs{display:block;font:400 12px/1.4 var(--mono);color:var(--dim);margin-top:3px;font-weight:400}
+.shRow .sea{font:600 17px/1 var(--mono);flex:none}
+.shRow .lb{display:block;font:600 9px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;
+  margin-top:5px;text-align:right}
+
+.tideRow{display:flex;gap:8px;margin-top:8px;overflow-x:auto}
+.tideRow div{flex:1;min-width:74px;border:1px solid var(--line);border-radius:9px;padding:11px 8px;text-align:center}
+.tideRow .k{font:600 9px/1 var(--sans);letter-spacing:.14em;color:var(--dim)}
+.tideRow .t{font:600 17px/1 var(--mono);margin:6px 0 3px}
+.tideRow .h{font:400 12px/1 var(--mono);color:var(--dim)}
+
+.strip{margin-top:8px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.strip table{border-collapse:collapse;width:100%;min-width:400px}
+.strip th{font:600 9px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--dim);
+  text-align:right;padding:0 0 8px;font-weight:600}
+.strip th:first-child{text-align:left}
+.strip td{font:400 13px/1 var(--mono);text-align:right;padding:9px 0;border-top:1px solid var(--line)}
+.strip td:first-child{text-align:left;color:var(--dim)}
+.strip tr.dark td:first-child{color:#4A5F73}
+.strip tr.win td{background:rgba(216,196,143,.09)}
+.strip .up{color:var(--buff)}
+
+.windowCard{margin-top:20px;padding:16px;border:1px solid var(--buff);border-radius:11px;background:var(--shoal)}
+.windowCard .k{font:600 10px/1 var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--buff)}
+.windowCard .t{font:600 30px/1 var(--mono);margin:9px 0 8px}
+.windowCard .b{font:400 13.5px/1.5 var(--sans);color:var(--dim)}
+
+.season{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.season span{font:400 13px/1 var(--sans);padding:9px 12px;border-radius:16px;border:1px solid var(--line)}
+.season span.hot{border-color:var(--buff);color:var(--buff)}
 
 /* ---- week strip: which day ---- */
 .week{display:flex;gap:5px;margin:10px 0 4px}
@@ -216,17 +228,23 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
 
 <!-- ===================== PLAN ===================== -->
 <section id="tabPlan">
-  <div id="chain" class="chain"></div>
+  <div id="nowBar" class="nowBar"></div>
 
-  <div class="moreBar">
-    <button id="whyBtn">Why</button>
-    <button id="altBtn">Other options</button>
-    <button id="planBtn">Plan ahead</button>
-  </div>
+  <div class="eyebrow" style="margin-top:22px">Best protected today</div>
+  <div id="shelter" class="shelter"></div>
 
-  <div id="drawer" class="drawer" hidden></div>
+  <div class="eyebrow" style="margin-top:22px">Tide — <span id="tidePort"></span></div>
+  <div id="tideRow" class="tideRow"></div>
 
-  <p class="note" id="wxNote"></p>
+  <div class="eyebrow" style="margin-top:22px">Across the day</div>
+  <div id="strip" class="strip"></div>
+
+  <div id="windowCard" class="windowCard"></div>
+
+  <div class="eyebrow" style="margin-top:22px">Around this month</div>
+  <div id="season" class="season"></div>
+
+  <p class="note" id="wxNote" style="margin-top:20px"></p>
 </section>
 
 <!-- ===================== LOG ===================== -->
