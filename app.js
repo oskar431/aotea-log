@@ -26,6 +26,8 @@ import {
   SEABED_TYPES, confirmSpot, deleteSpot, loadSpots, newSpot, originLabel, upsertSpot,
 } from './spots.js';
 import { readChart } from './bathymetry.js';
+import { dayCurve, peakOf, scoreAt, weekOutlook, windowAround } from './outlook.js';
+import { bearingDistance, hasMapCache, loadMapContours, mapSvg } from './map.js';
 
 const SITES = {
   medlands: { id: 'medlands', name: 'Medlands Beach', lat: -36.2667, lon: 175.4833 },
@@ -60,7 +62,9 @@ const OBSERVATIONS = [
 
 const $ = (id) => document.getElementById(id);
 const S = {
-  tab: 'Plan', siteId: 'medlands', mode: 'inshore', offset: 0, species: 'any',
+  tab: 'Plan', siteId: 'medlands', mode: 'inshore', species: 'any',
+  dayStart: null, at: null, dragging: false,
+  mapLines: null, selectedSpotId: null, showDetail: false,
   spots: [], wx: null, wxMeta: null, session: null, catches: [],
   pendingSpecies: null, pendingKept: true, editingSpot: null,
 };
@@ -82,6 +86,8 @@ async function boot() {
 
   wireUi();
   render();
+  // Bring back a previously downloaded chart without asking again.
+  try { if (await hasMapCache()) { S.mapLines = await loadMapContours(); } } catch {}
   await refreshWeather(false);
   render();
   setInterval(() => { if (S.tab === 'Log' && S.session) renderLog(); }, 20_000);
@@ -193,14 +199,16 @@ function wireUi() {
 
   buildSpeciesBar();
 
-  const opts = [['Now', 0], ['+3h', 3], ['+6h', 6], ['Tomorrow dawn', 'dawn1'], ['Day 2 dawn', 'dawn2'], ['Day 3 dawn', 'dawn3']];
-  $('timeBar').innerHTML = opts.map(([l, v], i) => `<button data-off="${v}" class="${i === 0 ? 'on' : ''}">${l}</button>`).join('');
-  $('timeBar').onclick = (e) => {
-    const b = e.target.closest('[data-off]'); if (!b) return;
-    S.offset = b.dataset.off;
-    [...$('timeBar').children].forEach((c) => c.classList.toggle('on', c === b));
-    renderPlan();
+  wireScrub();
+  $('detailToggle').onclick = () => {
+    S.showDetail = !S.showDetail;
+    $('detail').hidden = !S.showDetail;
+    $('detailToggle').setAttribute('aria-expanded', String(S.showDetail));
+    $('detailToggle').textContent = S.showDetail ? 'Hide the detail' : 'Show the detail';
+    if (S.showDetail) renderPlan();
   };
+  $('loadMap').onclick = doLoadMap;
+  $('nowBtn').onclick = () => { S.dayStart = nzMidnight(Date.now()); S.at = Date.now(); renderPlan(); };
 }
 
 /** Species chips, scoped to the selected trip type. You choose; it ranks. */
@@ -227,19 +235,10 @@ async function refreshWeather(force) {
   S.wx = r.data; S.wxMeta = r;
 }
 
-/** Resolve the selected time chip to an instant. Dawn = peak low-light. */
+/** The instant currently being examined. Defaults to now. */
 function selectedTime() {
-  const off = String(S.offset);
-  if (/^\d+$/.test(off)) return Date.now() + Number(off) * 3_600_000;
-  const day = Number(off.replace('dawn', ''));
-  const base = nzMidnight(Date.now(), day);
-  const s = site();
-  let best = base + 6 * 3_600_000, bestScore = -1;
-  for (let t = base + 3 * 3_600_000; t < base + 11 * 3_600_000; t += 15 * 60_000) {
-    const v = lightFeaturesAt(t, s.lat, s.lon).lowLightScore;
-    if (v > bestScore) { bestScore = v; best = t; }
-  }
-  return best;
+  if (S.at == null) S.at = Date.now();
+  return S.at;
 }
 
 function render() {
@@ -299,13 +298,269 @@ function tideCurveSvg(coast, dayStart, win, nowT) {
   </svg>`;
 }
 
+/* ---- the answer: plain language, before any chart ---- */
+
+/**
+ * Verdict.
+ *
+ * The score alone never answered "should I go" because it has no reference.
+ * Comparing today's peak against the week's gives it one, and that comparison
+ * is the thing worth saying out loud.
+ */
+function verdictFor(todayPeak, weekPeaks) {
+  const best = Math.max(...weekPeaks, 0.0001);
+  const ratio = todayPeak / best;
+  if (ratio >= 0.95) return { cls: 'go', text: 'Best of the week' };
+  if (ratio >= 0.8) return { cls: 'go', text: 'Worth going' };
+  if (ratio >= 0.6) return { cls: 'ok', text: 'Fishable' };
+  return { cls: 'wait', text: 'Better days coming' };
+}
+
+function renderAnswer(t) {
+  const s = site();
+  const usable = spotsForSite(S.spots, S.siteId);
+  const curve = currentCurve();
+  const dayPeak = peakOf(curve);
+
+  if (!dayPeak || dayPeak.score <= 0) {
+    $('answer').innerHTML = `<p class="lead">Nothing scoring here today.
+      Try the other trip type, or add a spot you actually fish on the Spots tab.</p>`;
+    return null;
+  }
+
+  // Anchor the day against the week.
+  const week = weekOutlook(usable, nzMidnight(Date.now()), S.wx, S.mode, S.species, S.siteId);
+  const v = verdictFor(dayPeak.score, week.map((d) => d.peak));
+
+  const win = windowAround(curve, dayPeak.t);
+  const spot = usable.find((x) => x.id === dayPeak.spotId) || usable[0];
+  const bd = bearingDistance(s, spot);
+  const leave = win ? leaveTimeFor(s, spot, win.start) : null;
+  const pick = planAt([spot], dayPeak.t, S.wx, S.mode).find((r) => r.speciesId === dayPeak.speciesId);
+
+  const sameDay = S.dayStart === nzMidnight(Date.now());
+  const whenWord = sameDay ? 'today' : dayName(S.dayStart);
+
+  $('answer').innerHTML = `
+    <div class="verdict ${v.cls}">${v.text}</div>
+    <p class="lead">Go for <b>${dayPeak.speciesName}</b> at
+      <span class="where">${dayPeak.spotName}</span> ${whenWord}${
+      win ? `, between <b>${clock(win.start)}</b> and <b>${clock(win.end)}</b>` : ''}.</p>
+    <div class="facts">
+      ${leave ? `<div class="fact">Leave <b>${clock(leave.time)}</b></div>` : ''}
+      <div class="fact"><b>${bd.nm.toFixed(1)} nm</b> ${bd.compass}</div>
+      ${pick ? `<div class="fact">Fish <b>${pick.depthRangeM[0]}–${pick.depthRangeM[1]} m</b></div>` : ''}
+      ${pick ? `<div class="fact">${pick.suggestedMethods[0]}</div>` : ''}
+      <div class="fact"><b>${outOfTen(dayPeak.score).toFixed(1)}</b>/10</div>
+    </div>
+    ${pick && pick.positives.length ? `<div class="why" style="margin-top:12px">
+      ${pick.positives.slice(0, 2).map((d) => `<div class="plus"><span class="m">+</span><span>${
+        reasonText(d, tideAt(spot.coast, dayPeak.t).features, weatherAt(S.wx, dayPeak.t))}</span></div>`).join('')}
+      ${pick.negatives.slice(0, 1).map((d) => `<div class="minus"><span class="m">&minus;</span><span>${
+        reasonText(d, tideAt(spot.coast, dayPeak.t).features, weatherAt(S.wx, dayPeak.t))}</span></div>`).join('')}
+    </div>` : ''}`;
+
+  return { spot, dayPeak, win };
+}
+
+/* ---- the map ---- */
+
+async function doLoadMap() {
+  $('mapEmpty').innerHTML = '<p class="note">Downloading chart…</p>';
+  try {
+    S.mapLines = await loadMapContours();
+    renderPlan();
+  } catch (err) {
+    $('mapEmpty').innerHTML =
+      `<p class="note caution">Couldn't reach the chart service (${err.message}).</p>
+       <button id="loadMap2" style="width:100%">Try again</button>`;
+    const b = document.getElementById('loadMap2'); if (b) b.onclick = doLoadMap;
+  }
+}
+
+function renderMap(selectedId) {
+  if (!S.mapLines) return;
+  const usable = spotsForSite(S.spots, S.siteId);
+  $('mapBody').innerHTML = mapSvg(S.mapLines, usable, { site: site(), selectedId });
+  $('mapBody').onclick = (e) => {
+    const g = e.target.closest('[data-spot]'); if (!g) return;
+    S.selectedSpotId = g.dataset.spot;
+    renderPlan();
+  };
+}
+
+/* ---- the day scrubber: direct manipulation beats discrete chips ---- */
+
+const SCRUB_W = 360, SCRUB_H = 150, SCRUB_PAD = 4;
+
+function wireScrub() {
+  const svg = $('scrubSvg');
+  const posToTime = (clientX) => {
+    const r = svg.getBoundingClientRect();
+    const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    return S.dayStart + f * 86_400_000;
+  };
+  const move = (e) => {
+    if (!S.dragging) return;
+    const x = e.touches ? e.touches[0].clientX : e.clientX;
+    S.at = posToTime(x);
+    drawScrub();          // cheap: redraw only the marker layer
+    updateScrubHead();
+    e.preventDefault();
+  };
+  const up = () => { if (!S.dragging) return; S.dragging = false; renderPlan(); };
+
+  const down = (e) => {
+    S.dragging = true;
+    const x = e.touches ? e.touches[0].clientX : e.clientX;
+    S.at = posToTime(x); drawScrub(); updateScrubHead();
+  };
+  svg.addEventListener('mousedown', down);
+  svg.addEventListener('touchstart', down, { passive: true });
+  window.addEventListener('mousemove', move);
+  window.addEventListener('touchmove', move, { passive: false });
+  window.addEventListener('mouseup', up);
+  window.addEventListener('touchend', up);
+
+  // Keyboard: 15-minute steps, so the control is usable without a pointer.
+  svg.addEventListener('keydown', (e) => {
+    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -4, ArrowUp: 4 }[e.key];
+    if (!d) return;
+    S.at = Math.min(S.dayStart + 86_400_000, Math.max(S.dayStart, S.at + d * 15 * 60_000));
+    renderPlan(); e.preventDefault();
+  });
+}
+
+function currentCurve() {
+  return dayCurve(spotsForSite(S.spots, S.siteId), S.dayStart, S.wx, S.mode, S.species, S.siteId);
+}
+
+function updateScrubHead() {
+  const curve = currentCurve();
+  $('scrubTime').textContent = clock(S.at);
+  $('scrubDay').textContent = dayName(S.at);
+  const v = outOfTen(scoreAt(curve, S.at));
+  $('scrubScore').innerHTML = `${v.toFixed(1)}<small>/10</small>`;
+}
+
+/**
+ * Draw the day: night shading, the fishing-score curve, the tide beneath it,
+ * the window shaded, and the scrub marker.
+ *
+ * Night shading is the detail that makes it readable at a glance — you can see
+ * the dawn window sitting on the light transition rather than having to work
+ * out where sunrise falls.
+ */
+function drawScrub() {
+  const svg = $('scrubSvg');
+  const curve = currentCurve();
+  const s = site();
+  const X = (t) => SCRUB_PAD + ((t - S.dayStart) / 86_400_000) * (SCRUB_W - SCRUB_PAD * 2);
+
+  // score band occupies the top, tide a strip beneath it
+  const SY0 = 8, SY1 = 96, TY0 = 104, TY1 = 132;
+  const peak = peakOf(curve);
+  const maxScore = Math.max(0.12, peak ? peak.score : 0.12);
+  const sy = (v) => SY1 - (v / maxScore) * (SY1 - SY0);
+
+  const scorePath = curve.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${sy(p.score).toFixed(1)}`).join('');
+  const scoreArea = `${scorePath}L${X(curve[curve.length - 1].t).toFixed(1)},${SY1}L${X(curve[0].t).toFixed(1)},${SY1}Z`;
+
+  const tide = tideCurve(S.species === 'any' ? 'east' : (bestSpotCoast() || 'east'), S.dayStart);
+  let tidePath = '';
+  if (tide.length) {
+    const hs = tide.map((p) => p.h), lo = Math.min(...hs), hi = Math.max(...hs);
+    const ty = (h) => TY1 - ((h - lo) / (hi - lo || 1)) * (TY1 - TY0);
+    tidePath = tide.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${ty(p.h).toFixed(1)}`).join('');
+  }
+
+  // night bands from real solar altitude
+  let night = '';
+  let runStart = null;
+  for (let t = S.dayStart; t <= S.dayStart + 86_400_000; t += 20 * 60_000) {
+    const dark = lightFeaturesAt(t, s.lat, s.lon).sunAltitude < -6;
+    if (dark && runStart === null) runStart = t;
+    if ((!dark || t >= S.dayStart + 86_400_000) && runStart !== null) {
+      night += `<rect x="${X(runStart).toFixed(1)}" y="${SY0}" width="${Math.max(1, X(t) - X(runStart)).toFixed(1)}" height="${TY1 - SY0}" fill="#000" opacity=".22"/>`;
+      runStart = null;
+    }
+  }
+
+  const win = windowAround(curve, S.at);
+  const band = win
+    ? `<rect x="${X(win.start).toFixed(1)}" y="${SY0}" width="${Math.max(2, X(win.end) - X(win.start)).toFixed(1)}"
+         height="${SY1 - SY0}" fill="var(--buff)" opacity=".22"/>` : '';
+
+  const nowX = X(Math.min(Math.max(Date.now(), S.dayStart), S.dayStart + 86_400_000));
+  const showNow = Date.now() >= S.dayStart && Date.now() <= S.dayStart + 86_400_000;
+  const atX = X(S.at);
+
+  const ticks = [0, 6, 12, 18, 24].map((h) => {
+    const t = S.dayStart + h * 3_600_000;
+    return `<text x="${X(t).toFixed(1)}" y="147" fill="var(--dim)" font-size="9" font-family="ui-monospace,monospace"
+      text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}">${String(h % 24).padStart(2, '0')}</text>`;
+  }).join('');
+
+  svg.innerHTML = `
+    ${night}${band}
+    <path d="${scoreArea}" fill="var(--buff)" opacity=".13"/>
+    <path d="${scorePath}" fill="none" stroke="var(--buff)" stroke-width="2" stroke-linejoin="round"/>
+    ${tidePath ? `<path d="${tidePath}" fill="none" stroke="var(--dim)" stroke-width="1.25" opacity=".85"/>` : ''}
+    ${showNow ? `<line x1="${nowX.toFixed(1)}" y1="${SY0}" x2="${nowX.toFixed(1)}" y2="${TY1}"
+        stroke="var(--caution)" stroke-width="1" stroke-dasharray="2 3" opacity=".8"/>` : ''}
+    <line x1="${atX.toFixed(1)}" y1="${SY0 - 4}" x2="${atX.toFixed(1)}" y2="${TY1 + 2}" stroke="var(--paper)" stroke-width="1.5"/>
+    <circle cx="${atX.toFixed(1)}" cy="${sy(scoreAt(curve, S.at)).toFixed(1)}" r="5" fill="var(--paper)"/>
+    ${ticks}`;
+}
+
+function bestSpotCoast() {
+  const c = currentCurve();
+  const p = peakOf(c);
+  if (!p?.spotId) return null;
+  return (S.spots.find((x) => x.id === p.spotId) || {}).coast;
+}
+
+/** Seven days at a glance — this is what gives the score a reference point. */
+function drawWeek() {
+  const first = nzMidnight(Date.now());
+  const week = weekOutlook(spotsForSite(S.spots, S.siteId), first, S.wx, S.mode, S.species, S.siteId);
+  const best = Math.max(...week.map((d) => d.peak), 0.001);
+  $('weekStrip').innerHTML = week.map((d) => {
+    const h = Math.max(3, Math.round((d.peak / best) * 34));
+    const on = d.dayStart === S.dayStart;
+    return `<button data-day="${d.dayStart}" class="${on ? 'on' : ''} ${d.peak >= best * 0.999 ? 'best' : ''}"
+      aria-label="${dayName(d.dayStart)}, peak ${outOfTen(d.peak).toFixed(1)} out of 10">
+      <span class="d">${dayName(d.dayStart)}</span>
+      <span class="bar"><span class="fill" style="height:${h}px"></span></span>
+      <span class="v">${outOfTen(d.peak).toFixed(1)}</span></button>`;
+  }).join('');
+  $('weekStrip').onclick = (e) => {
+    const b = e.target.closest('[data-day]'); if (!b) return;
+    S.dayStart = Number(b.dataset.day);
+    const c = dayCurve(spotsForSite(S.spots, S.siteId), S.dayStart, S.wx, S.mode, S.species, S.siteId);
+    const pk = peakOf(c);
+    S.at = pk ? pk.t : S.dayStart + 6 * 3_600_000;   // land on the day's best
+    renderPlan();
+  };
+}
+
 function renderPlan() {
+  if (S.dayStart == null) S.dayStart = nzMidnight(Date.now());
   const t = selectedTime();
   const s = site();
   const usable = spotsForSite(S.spots, S.siteId);
   const all = planAt(usable, t, S.wx, S.mode);
 
   $('hdrWhen').innerHTML = `${dayName(t)} <b>${clock(t)}</b> NZ`;
+
+  const answer = renderAnswer(t);
+  renderMap(S.selectedSpotId || answer?.spot?.id);
+
+  if (S.showDetail) {
+    drawScrub();
+    updateScrubHead();
+    if (!S.dragging) requestAnimationFrame(() => { try { drawWeek(); } catch {} });
+  }
 
   // Filter to the species you asked for. 'any' keeps the best pairing per spot.
   let rows;

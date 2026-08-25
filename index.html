@@ -64,6 +64,55 @@ header .when b{color:var(--buff);font-weight:400}
 .why .minus .m{color:var(--caution)}
 .why .minus span:last-child{color:#F0BBD2}
 
+/* ---- the answer: one sentence, before any chart ---- */
+.answer{margin:12px 0 6px}
+.answer .lead{font:400 21px/1.42 var(--sans);letter-spacing:-.01em}
+.answer .lead b{font-weight:600;color:var(--buff)}
+.answer .lead .where{font:italic 400 22px var(--serif);color:var(--paper)}
+.answer .facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.answer .fact{border:1px solid var(--line);border-radius:8px;padding:8px 11px;font:400 13px var(--mono)}
+.answer .fact b{color:var(--buff);font-weight:600}
+.answer .verdict{font:600 12px var(--sans);letter-spacing:.16em;text-transform:uppercase;margin-bottom:8px}
+.answer .verdict.go{color:var(--buff)}
+.answer .verdict.ok{color:var(--dim)}
+.answer .verdict.wait{color:var(--caution)}
+
+/* ---- map ---- */
+.mapWrap{margin:16px 0 6px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#08121C}
+.mapSvg{width:100%;height:auto;display:block}
+.mapSvg .mk{cursor:pointer}
+.mapSvg .mk:focus-visible{outline:2px solid var(--buff)}
+.mapEmpty{padding:22px 16px}
+.detailToggle{width:100%;margin:10px 0 2px;font:600 12px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+
+/* ---- week strip: which day ---- */
+.week{display:flex;gap:5px;margin:10px 0 4px}
+.week button{flex:1;padding:9px 2px 8px;border-radius:8px;display:flex;flex-direction:column;
+  align-items:center;gap:6px;background:transparent;border:1px solid transparent}
+.week button.on{background:var(--shoal);border-color:var(--line)}
+.week .d{font:600 10px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.week button.on .d{color:var(--buff)}
+.week .bar{width:100%;height:34px;display:flex;align-items:flex-end}
+.week .fill{width:100%;background:var(--line);border-radius:2px}
+.week button.on .fill{background:var(--buff)}
+.week .v{font:400 10px/1 var(--mono);color:var(--dim)}
+.week button.best .v{color:var(--buff);font-weight:600}
+
+/* ---- scrubbable day: when ---- */
+.scrub{margin:6px 0 14px;touch-action:pan-y}
+.scrubHead{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:2px}
+.scrubTime{font:600 30px/1 var(--mono);letter-spacing:-.02em}
+.scrubDay{font:400 13px/1 var(--mono);color:var(--dim);margin-left:8px}
+.scrubScore{font:600 30px/1 var(--mono);color:var(--buff)}
+.scrubScore small{font:400 13px var(--mono);color:var(--dim);margin-left:2px}
+.scrubSvg{width:100%;height:150px;display:block;cursor:ew-resize}
+.scrubSvg:focus-visible{outline:2px solid var(--buff);outline-offset:3px;border-radius:6px}
+.scrubLegend{display:flex;align-items:center;gap:14px;font:400 11px var(--mono);color:var(--dim);margin-top:2px}
+.scrubLegend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+.k-score{background:var(--buff)}.k-tide{background:var(--dim)}
+.k-win{background:var(--buff);opacity:.3;height:9px!important;border-radius:2px}
+.nowBtn{margin-left:auto;padding:6px 12px;font:400 11px var(--mono);border-radius:14px}
+
 /* ---- result rows: user picks the species, this ranks the places ---- */
 .res{border-bottom:1px solid var(--line);padding:14px 0;cursor:pointer}
 .res:first-child{border-top:1px solid var(--line)}
@@ -149,8 +198,40 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
     </select>
   </div>
   <div class="timebar" id="speciesBar"></div>
-  <div class="timebar" id="timeBar"></div>
+
+  <div id="answer" class="answer"></div>
+
+  <div id="mapWrap" class="mapWrap">
+    <div id="mapBody"><div class="mapEmpty" id="mapEmpty">
+      <p class="note">The map needs one download while you have signal. It works offline after that.</p>
+      <button id="loadMap" style="width:100%">Download the chart</button>
+    </div></div>
+  </div>
+
+  <button id="detailToggle" class="detailToggle" aria-expanded="false">Show the detail</button>
+
+  <div id="detail" hidden>
+  <div class="eyebrow" style="margin-top:14px">Which day</div>
+  <div id="weekStrip" class="week"></div>
+  <div class="eyebrow" style="margin-top:14px">When on this day</div>
+  <div id="scrubWrap" class="scrub">
+    <div class="scrubHead">
+      <div><span class="scrubTime" id="scrubTime">--:--</span><span class="scrubDay" id="scrubDay"></span></div>
+      <div class="scrubScore"><span id="scrubScore">–</span><small>/10</small></div>
+    </div>
+    <svg id="scrubSvg" class="scrubSvg" viewBox="0 0 360 150" preserveAspectRatio="none"
+         role="slider" tabindex="0" aria-label="Scrub through the day"></svg>
+    <div class="scrubLegend">
+      <span><i class="k-score"></i> fishing</span>
+      <span><i class="k-tide"></i> tide</span>
+      <span><i class="k-win"></i> window</span>
+      <button id="nowBtn" class="nowBtn">Now</button>
+    </div>
+  </div>
+  <div class="eyebrow" style="margin-top:14px">Other options</div>
   <div id="resultsWrap"></div>
+  </div>
+
   <p class="note" id="wxNote"></p>
   <button id="refreshWx" style="width:100%">Refresh forecast</button>
 </section>
