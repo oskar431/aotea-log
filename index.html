@@ -79,72 +79,37 @@ header .when b{color:var(--buff);font-weight:400}
 .legend{display:flex;justify-content:center;gap:14px;font:400 10px var(--mono);color:var(--dim);margin:2px 0 8px}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 
-/* ---- shelter rose: the side decision as a picture ---- */
-.rose{margin:2px -6px 0}
-.roseSvg{width:100%;height:auto;display:block;overflow:visible}
-.roseSvg .rs{cursor:pointer}
-.roseSvg .rs:focus-visible{outline:none}
-.roseSvg .rs:focus-visible path{stroke:var(--paper);stroke-width:2}
-@media (prefers-reduced-motion:no-preference){
-  .roseSvg .rs path{transition:opacity .18s ease}
-}
-
-/* ---- species as bars, not buttons ---- */
-.targets{display:flex;flex-direction:column;gap:2px}
-.tgtRow{position:relative;display:flex;align-items:center;gap:12px;padding:14px 13px;
-  border:0;border-radius:8px;background:transparent;text-align:left;width:100%;overflow:hidden}
-.tgtRow .barBg{position:absolute;left:0;top:0;bottom:0;background:var(--buff);opacity:.13;border-radius:8px}
-.tgtRow.on .barBg{opacity:.3}
-.tgtRow .nm,.tgtRow .sc{position:relative}
-.tgtRow .nm{font:600 17px/1 var(--sans);flex:1}
-.tgtRow .sc{font:600 21px/1 var(--mono);color:var(--buff);flex:none}
-.tgtRow .rs{font:400 12px/1.3 var(--mono);color:var(--dim);display:block;margin-top:5px;font-weight:400}
-.tgtRow.on .nm{color:var(--buff)}
-
-/* ---- the three steps: side, then species, then mark ---- */
-.step{display:flex;align-items:center;gap:10px;margin:22px 0 10px}
-.stepN{width:20px;height:20px;border-radius:50%;border:1px solid var(--line);color:var(--dim);
-  font:600 11px/19px var(--mono);text-align:center;flex:none}
-.stepT{font:600 11px/1 var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
-
-.sides{display:flex;flex-direction:column;gap:6px}
-.sideRow{display:flex;align-items:center;gap:12px;padding:12px 13px;border:1px solid var(--line);
-  border-radius:10px;background:transparent;text-align:left;width:100%}
-.sideRow.on{border-color:var(--buff);background:var(--shoal)}
-.sideRow .nm{font:600 15px/1.2 var(--sans);flex:1}
-.sideRow .rs{font:400 12px/1.4 var(--mono);color:var(--dim);display:block;font-weight:400;margin-top:3px}
-.sideRow .sea{font:600 17px/1 var(--mono);flex:none;text-align:right}
-.sideRow .lb{font:600 10px/1 var(--sans);letter-spacing:.1em;text-transform:uppercase;display:block;margin-top:4px}
-.lv3{color:var(--buff)}.lv2{color:var(--paper)}.lv1{color:#E8B06A}.lv0{color:var(--caution)}
-
-.targets{display:flex;flex-direction:column;gap:6px}
-.tgtRow{display:flex;align-items:center;gap:12px;padding:12px 13px;border:1px solid var(--line);
-  border-radius:10px;background:transparent;text-align:left;width:100%}
-.tgtRow.on{border-color:var(--buff);background:var(--shoal)}
-.tgtRow .nm{font:600 16px/1 var(--sans);flex:1}
-.tgtRow .sc{font:600 20px/1 var(--mono);color:var(--buff);flex:none}
-.tgtRow .rs{font:400 12px/1.3 var(--mono);color:var(--dim);display:block;margin-top:4px;font-weight:400}
-
-/* ---- the answer: one sentence, before any chart ---- */
-.answer{margin:12px 0 6px}
-.answer .lead{font:400 21px/1.42 var(--sans);letter-spacing:-.01em}
-.answer .lead b{font-weight:600;color:var(--buff)}
-.answer .lead .where{font:italic 400 22px var(--serif);color:var(--paper)}
-.answer .facts{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.answer .fact{border:1px solid var(--line);border-radius:8px;padding:8px 11px;font:400 13px var(--mono)}
-.answer .fact b{color:var(--buff);font-weight:600}
-.answer .verdict{font:600 12px var(--sans);letter-spacing:.16em;text-transform:uppercase;margin-bottom:8px}
-.answer .verdict.go{color:var(--buff)}
-.answer .verdict.ok{color:var(--dim)}
-.answer .verdict.wait{color:var(--caution)}
-
-/* ---- map ---- */
-.mapWrap{margin:16px 0 6px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#08121C}
-.mapSvg{width:100%;height:auto;display:block}
-.mapSvg .mk{cursor:pointer}
-.mapSvg .mk:focus-visible{outline:2px solid var(--buff)}
-.mapEmpty{padding:22px 16px}
-.detailToggle{width:100%;margin:10px 0 2px;font:600 12px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+/* ---- the chain: conditions, side, species, mark. One answer, in order. ---- */
+.chain{margin:14px 0 4px}
+.now{display:flex;align-items:baseline;gap:10px;padding:0 0 14px;border-bottom:1px solid var(--line)}
+.now .big{font:600 17px/1 var(--mono)}
+.now .sm{font:400 13px/1 var(--mono);color:var(--dim)}
+.link{position:relative;padding:18px 0 18px 34px;border-bottom:1px solid var(--line)}
+.link:last-child{border-bottom:0}
+.link .n{position:absolute;left:0;top:20px;width:20px;height:20px;border-radius:50%;
+  border:1px solid var(--line);color:var(--dim);font:600 10px/19px var(--mono);text-align:center}
+.link.done .n{border-color:var(--buff);color:var(--buff)}
+.link .k{font:600 10px/1 var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--dim);display:block;margin-bottom:7px}
+.link .v{font:600 27px/1.1 var(--sans);letter-spacing:-.02em;display:block}
+.link .v em{font:italic 400 26px/1.1 var(--serif);color:var(--buff)}
+.link .sub{font:400 13.5px/1.5 var(--sans);color:var(--dim);display:block;margin-top:7px}
+.link .chg{position:absolute;right:0;top:18px;font:400 11px/1 var(--mono);color:var(--dim);
+  background:none;border:1px solid var(--line);border-radius:12px;padding:6px 11px}
+.link.final .v{color:var(--buff)}
+.link .when{font:600 21px/1 var(--mono);display:block;margin-top:10px}
+.link .go{font:400 13px/1.5 var(--mono);color:var(--dim);display:block;margin-top:6px}
+.moreBar{display:flex;gap:7px;margin:18px 0 0}
+.moreBar button{flex:1;font:600 11px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;
+  color:var(--dim);padding:13px 4px}
+.moreBar button.on{color:var(--buff);border-color:var(--buff)}
+.drawer{margin-top:12px;padding-top:6px;border-top:1px solid var(--line)}
+.opt{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0;
+  border-bottom:1px solid var(--line);width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left}
+.opt .a{font:600 15px/1.2 var(--sans)}
+.opt .b{font:400 12px/1.3 var(--mono);color:var(--dim);display:block;margin-top:4px}
+.opt .c{font:600 19px/1 var(--mono);color:var(--buff);flex:none}
+.opt.on{border-bottom-color:var(--buff)}
+.opt.on .a{color:var(--buff)}
 
 /* ---- week strip: which day ---- */
 .week{display:flex;gap:5px;margin:10px 0 4px}
@@ -251,55 +216,17 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
 
 <!-- ===================== PLAN ===================== -->
 <section id="tabPlan">
-  <div class="controls">
-    <select id="siteSelect" aria-label="Launch site"></select>
-    <select id="modeSelect" aria-label="Trip type">
-      <option value="inshore">Inshore</option>
-      <option value="deep">Deep drop</option>
-    </select>
-  </div>
-  <div id="islandWrap" class="islandWrap"></div>
-  <div id="sideStrip" class="sideStrip"></div>
-  <div class="legend">
-    <span><i style="background:var(--buff)"></i>sheltered</span>
-    <span><i style="background:#7FA8C4"></i>workable</span>
-    <span><i style="background:#E8B06A"></i>lumpy</span>
-    <span><i style="background:var(--caution)"></i>blown out</span>
-  </div>
-  <p class="note" id="sideWhy"></p>
+  <div id="chain" class="chain"></div>
 
-  <div class="step"><span class="stepN">2</span><span class="stepT">What to target</span></div>
-  <div id="speciesList" class="targets"></div>
-
-  <div class="step"><span class="stepN">3</span><span class="stepT">Where exactly, and when</span></div>
-  <div id="answer" class="answer"></div>
-
-  <button id="detailToggle" class="detailToggle" aria-expanded="false">Show the detail</button>
-
-  <div id="detail" hidden>
-  <div class="eyebrow" style="margin-top:14px">Which day</div>
-  <div id="weekStrip" class="week"></div>
-  <div class="eyebrow" style="margin-top:14px">When on this day</div>
-  <div id="scrubWrap" class="scrub">
-    <div class="scrubHead">
-      <div><span class="scrubTime" id="scrubTime">--:--</span><span class="scrubDay" id="scrubDay"></span></div>
-      <div class="scrubScore"><span id="scrubScore">–</span><small>/10</small></div>
-    </div>
-    <svg id="scrubSvg" class="scrubSvg" viewBox="0 0 360 150" preserveAspectRatio="none"
-         role="slider" tabindex="0" aria-label="Scrub through the day"></svg>
-    <div class="scrubLegend">
-      <span><i class="k-score"></i> fishing</span>
-      <span><i class="k-tide"></i> tide</span>
-      <span><i class="k-win"></i> window</span>
-      <button id="nowBtn" class="nowBtn">Now</button>
-    </div>
+  <div class="moreBar">
+    <button id="whyBtn">Why</button>
+    <button id="altBtn">Other options</button>
+    <button id="planBtn">Plan ahead</button>
   </div>
-  <div class="eyebrow" style="margin-top:14px">Other options</div>
-  <div id="resultsWrap"></div>
-  </div>
+
+  <div id="drawer" class="drawer" hidden></div>
 
   <p class="note" id="wxNote"></p>
-  <button id="refreshWx" style="width:100%">Refresh forecast</button>
 </section>
 
 <!-- ===================== LOG ===================== -->

@@ -105,10 +105,19 @@ function boxFor(spots, site) {
   const lats = spots.map((s) => s.lat), lons = spots.map((s) => s.lon);
   if (site) { lats.push(site.lat); lons.push(site.lon); }
   if (!lats.length) return AOTEA_BOX;
-  const pad = 0.035;
+
+  let west = Math.min(...lons), east = Math.max(...lons);
+  let south = Math.min(...lats), north = Math.max(...lats);
+
+  // Never zoom past a sensible minimum — two marks a mile apart should not
+  // fill the screen as though they were the whole island.
+  const MIN_SPAN = 0.16;
+  const midLon = (west + east) / 2, midLat = (south + north) / 2;
+  const spanLon = Math.max(east - west, MIN_SPAN), spanLat = Math.max(north - south, MIN_SPAN);
+  const pad = 1.18;
   return {
-    west: Math.min(...lons) - pad, east: Math.max(...lons) + pad,
-    south: Math.min(...lats) - pad, north: Math.max(...lats) + pad,
+    west: midLon - (spanLon * pad) / 2, east: midLon + (spanLon * pad) / 2,
+    south: midLat - (spanLat * pad) / 2, north: midLat + (spanLat * pad) / 2,
   };
 }
 
@@ -126,7 +135,10 @@ function unitsPerNm(p) {
  * @param opts     { site, selectedId, box }
  */
 export function mapSvg(lines, spots, opts = {}) {
-  const box = opts.box || boxFor(spots, opts.site);
+  // THE BUG THIS FIXES: framing on the spots while drawing island-wide contours
+  // blew the map up to many times its frame. If contours are present the box
+  // must cover them; only a spots-only map may frame tightly.
+  const box = opts.box || (lines?.length ? AOTEA_BOX : boxFor(spots, opts.site));
   const p = projector(box);
   const site = opts.site;
 
@@ -165,13 +177,16 @@ export function mapSvg(lines, spots, opts = {}) {
     const cx = p.x(site.lon), cy = p.y(site.lat);
     for (const nm of [5, 10, 20]) {
       const r = nm * unitsPerNm(p);
+      // Skip rings that would fall entirely outside the frame.
+      if (r > VW * 1.2) continue;
       rings += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}"
-        fill="none" stroke="var(--dim)" stroke-width="0.5" stroke-dasharray="2 4" opacity=".5"/>
-        <text x="${cx.toFixed(1)}" y="${(cy - r - 3).toFixed(1)}" fill="var(--dim)" font-size="8"
-          font-family="ui-monospace,monospace" text-anchor="middle" opacity=".7">${nm} nm</text>`;
+        fill="none" stroke="var(--dim)" stroke-width="0.5" stroke-dasharray="2 4" opacity=".45"/>
+        <text x="${cx.toFixed(1)}" y="${(cy - r - 3).toFixed(1)}" fill="var(--dim)" font-size="7"
+          font-family="ui-monospace,monospace" text-anchor="middle" opacity=".65">${nm} nm</text>`;
     }
-    rings += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--caution)"/>
-      <text x="${cx.toFixed(1)}" y="${(cy + 16).toFixed(1)}" fill="var(--caution)" font-size="9"
+    rings += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="var(--caution)"/>
+      <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7" fill="none" stroke="var(--caution)" stroke-width="1" opacity=".6"/>
+      <text x="${cx.toFixed(1)}" y="${(cy + 18).toFixed(1)}" fill="var(--caution)" font-size="8"
         font-family="ui-monospace,monospace" text-anchor="middle">${site.name.split(' ')[0]}</text>`;
   }
 
@@ -180,12 +195,14 @@ export function mapSvg(lines, spots, opts = {}) {
     const on = sp.id === opts.selectedId;
     return `<g class="mk ${on ? 'on' : ''}" data-spot="${sp.id}" tabindex="0" role="button"
         aria-label="${sp.name}, ${sp.depthM} metres">
-      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 9 : 6}"
-        fill="${on ? 'var(--buff)' : 'var(--shoal)'}" stroke="var(--buff)" stroke-width="${on ? 2 : 1.2}"/>
-      ${on ? `<text x="${x.toFixed(1)}" y="${(y - 15).toFixed(1)}" fill="var(--paper)" font-size="11"
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${on ? 6 : 3.5}"
+        fill="${on ? 'var(--buff)' : 'var(--deep)'}" stroke="var(--buff)" stroke-width="${on ? 1.5 : 1}"/>
+      ${on ? '' : `<text x="${(x + 6).toFixed(1)}" y="${(y + 3).toFixed(1)}" fill="var(--dim)"
+        font-size="8" font-family="ui-monospace,monospace">${sp.name}</text>`}
+      ${on ? `<text x="${x.toFixed(1)}" y="${(y - 11).toFixed(1)}" fill="var(--paper)" font-size="10"
           font-family="Georgia,serif" font-style="italic" text-anchor="middle">${sp.name}</text>
         ${site ? (() => { const bd = bearingDistance(site, sp);
-          return `<text x="${x.toFixed(1)}" y="${(y + 20).toFixed(1)}" fill="var(--buff)" font-size="9"
+          return `<text x="${x.toFixed(1)}" y="${(y + 15).toFixed(1)}" fill="var(--buff)" font-size="8"
             font-family="ui-monospace,monospace" text-anchor="middle">${bd.nm.toFixed(1)} nm ${bd.compass}</text>`; })() : ''}` : ''}
     </g>`;
   }).join('');
@@ -198,8 +215,13 @@ export function mapSvg(lines, spots, opts = {}) {
     `<text x="${PAD}" y="${VH - 6}" fill="var(--dim)" font-size="8" font-family="ui-monospace,monospace"
       opacity=".8">Relative positions — chart contours not loaded</text>`;
 
-  return `<svg viewBox="0 0 ${VW} ${VH}" class="mapSvg" role="img" aria-label="Map of fishing areas around Aotea">
-    ${paths}${spokes}${rings}${marks}${northArrow}${note}</svg>`;
+  // Everything is clipped to the frame. Without this a stray contour or a
+  // distance ring escapes the box and bleeds across the rest of the screen.
+  return `<svg viewBox="0 0 ${VW} ${VH}" class="mapSvg" role="img"
+      aria-label="Map of fishing areas around Aotea">
+    <defs><clipPath id="mapClip"><rect x="0" y="0" width="${VW}" height="${VH}"/></clipPath></defs>
+    <g clip-path="url(#mapClip)">${paths}${spokes}${rings}${marks}</g>
+    ${northArrow}${note}</svg>`;
 }
 
 /** Bearing and distance from launch site to a spot. */

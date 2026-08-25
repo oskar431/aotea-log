@@ -30,7 +30,7 @@ import { dayCurve, peakOf, scoreAt, weekOutlook, windowAround } from './outlook.
 import { bearingDistance } from './map.js';
 import { islandSvg } from './island.js';
 import { rankSides, sideConditions, sideReason, spotsOnSide, SIDES } from './sides.js';
-import { shelterRose } from './rose.js';
+import { compassOf } from './map.js';
 
 const SITES = {
   medlands: { id: 'medlands', name: 'Medlands Beach', lat: -36.2667, lon: 175.4833 },
@@ -145,17 +145,13 @@ function wireUi() {
   });
 
   const siteOpts = Object.values(SITES).map((s) => `<option value="${s.id}">${s.name}</option>`).join('');
-  $('siteSelect').innerHTML = siteOpts;
   $('logSite').innerHTML = siteOpts;
-  $('siteSelect').value = S.siteId;
   $('logSite').value = S.siteId;
-  $('siteSelect').onchange = async (e) => {
-    S.siteId = e.target.value; $('logSite').value = S.siteId;
-    await setMeta('lastSite', S.siteId); await refreshWeather(false); render();
-  };
-  $('logSite').onchange = (e) => { S.siteId = e.target.value; $('siteSelect').value = S.siteId; };
-  $('modeSelect').onchange = (e) => { S.mode = e.target.value; S.species = 'any'; renderPlan(); };
-  $('refreshWx').onclick = async () => { flash('Fetching forecast…'); await refreshWeather(true); renderPlan(); };
+  $('logSite').onchange = (e) => { S.siteId = e.target.value; };
+
+  $('whyBtn').onclick = () => openDrawer('why');
+  $('altBtn').onclick = () => openDrawer('alts');
+  $('planBtn').onclick = () => openDrawer('plan');
 
   const targetHtml = SPECIES.slice(0, 9).map((s) => `<button class="chip" data-target="${s.id}">${s.name}</button>`).join('');
   $('targetGrid').innerHTML = targetHtml;
@@ -201,15 +197,6 @@ function wireUi() {
 
   buildSpeciesBar();
 
-  wireScrub();
-  $('detailToggle').onclick = () => {
-    S.showDetail = !S.showDetail;
-    $('detail').hidden = !S.showDetail;
-    $('detailToggle').setAttribute('aria-expanded', String(S.showDetail));
-    $('detailToggle').textContent = S.showDetail ? 'Hide the detail' : 'Show the detail';
-    if (S.showDetail) renderPlan();
-  };
-  $('nowBtn').onclick = () => { S.dayStart = nzMidnight(Date.now()); S.at = Date.now(); renderPlan(); };
 }
 
 
@@ -284,420 +271,226 @@ function tideCurveSvg(coast, dayStart, win, nowT) {
   </svg>`;
 }
 
-/* ---- step 1: which side ---- */
+/* ---- the chain ---------------------------------------------------
+   One answer, in the order the decision is actually made:
+   what it is doing now -> which side -> what to target -> where and when.
+   Everything else lives behind Why / Other options / Plan ahead.
+   ------------------------------------------------------------------ */
 
-/**
- * The side decision comes first because it is the one that can rule everything
- * else out. No amount of tide or season helps if the coast you would fish is
- * blown out.
- */
-function renderSides(t) {
+function renderChain(t) {
+  const s = site();
   const wx = weatherAt(S.wx, t);
   const ranked = rankSides(wx);
   if (S.autoSide) S.sideId = ranked[0]?.side.id ?? 'east';
+  const chosenSide = ranked.find((r) => r.side.id === S.sideId) || ranked[0];
 
-  const usable = spotsForSite(S.spots, S.siteId);
-  $('islandWrap').innerHTML = islandSvg(usable, {
-    site: site(), wx, selectedSideId: S.sideId, selectedSpotId: S.selectedSpotId,
-  });
-  $('islandWrap').onclick = (e) => {
-    const c = e.target.closest('[data-side]');
-    if (c) { S.sideId = c.dataset.side; S.autoSide = false; S.selectedSpotId = null; renderPlan(); return; }
-    const m = e.target.closest('[data-spot]');
-    if (m) { S.selectedSpotId = m.dataset.spot; renderPlan(); }
-  };
-
-  const order = ['west', 'north', 'east', 'south'];
-  $('sideStrip').innerHTML = order.map((id) => {
-    const r = ranked.find((x) => x.side.id === id);
-    const on = id === S.sideId;
-    const lv = r?.cond ? r.cond.shelter.level : null;
-    return `<button data-side="${id}" class="${on ? 'on' : ''}" aria-pressed="${on}">
-      <span class="sn">${id}</span>
-      <span class="sv lv${lv ?? 2}">${r?.cond ? r.cond.combinedSeaM.toFixed(1) + 'm' : '—'}</span>
-      <span class="sl lv${lv ?? 2}">${r?.cond ? r.cond.shelter.label : 'no data'}</span>
-    </button>`;
-  }).join('');
-  $('sideStrip').onclick = (e) => {
-    const b = e.target.closest('[data-side]'); if (!b) return;
-    S.sideId = b.dataset.side; S.autoSide = false; S.selectedSpotId = null; renderPlan();
-  };
-
-  const chosen = ranked.find((x) => x.side.id === S.sideId);
-  $('sideWhy').innerHTML = chosen?.cond
-    ? `<b>${chosen.side.name}</b> — ${sideReason(chosen.side, chosen.cond, wx)}`
-    : 'No forecast yet — tap refresh while you have signal.';
-
-  return ranked;
-}
-
-/* ---- step 2: what to target on that side ---- */
-
-function renderSpeciesStep(t) {
   const onSide = spotsOnSide(spotsForSite(S.spots, S.siteId), S.sideId);
-  if (!onSide.length) {
-    $('speciesList').innerHTML = `<p class="note">No spots saved on this side yet —
-      add one on the Spots tab and it will start ranking here.</p>`;
-    return [];
-  }
+  const species = bestSpeciesOnSide(onSide);
+  if (S.species !== 'any' && !species.some((x) => x.id === S.species)) S.species = 'any';
+  const target = S.species === 'any' ? species[0] : species.find((x) => x.id === S.species);
 
-  // Best achievable score per species on this side, across the whole day.
-  const day = dayCurve(onSide, S.dayStart, S.wx, S.mode, 'any', S.siteId + S.sideId);
-  const perSpecies = new Map();
-  for (let hr = 0; hr <= 24; hr += 1) {
-    const at = S.dayStart + hr * 3_600_000;
-    for (const r of planAt(onSide, at, S.wx, S.mode)) {
-      const cur = perSpecies.get(r.speciesId);
-      if (!cur || r.score > cur.score) {
-        perSpecies.set(r.speciesId, { score: r.score, at, name: r.speciesName, spot: r.spot, pick: r });
-      }
-    }
-  }
-  const list = [...perSpecies.entries()]
-    .map(([id, v]) => ({ id, ...v }))
-    .sort((a, b) => b.score - a.score);
+  const curve = currentCurve();
+  const peak = peakOf(curve);
+  const win = peak && peak.score > 0 ? windowAround(curve, peak.t) : null;
+  const spot = peak ? onSide.find((x) => x.id === peak.spotId) : null;
+  const leave = win && spot ? leaveTimeFor(s, spot, win.start) : null;
+  const bd = spot ? bearingDistance(s, spot) : null;
+  const pick = spot && peak ? planAt([spot], peak.t, S.wx, S.mode).find((r) => r.speciesId === peak.speciesId) : null;
 
-  if (!list.length) { $('speciesList').innerHTML = '<p class="note">Nothing scoring on this side today.</p>'; return []; }
+  // 0 — what it is doing
+  const nowLine = wx
+    ? `<span class="big">${compassOf(wx.windFromDeg)} ${Math.round(wx.windSpeedKt)} kt</span>
+       <span class="sm">${(wx.swellHeightM ?? 0).toFixed(1)} m ${compassOf(wx.swellFromDeg)}${
+         wx.sstC !== undefined ? ' · ' + wx.sstC.toFixed(1) + '°' : ''}</span>`
+    : `<span class="big">No forecast</span><span class="sm">tide and light only</span>`;
 
-  if (S.species !== 'any' && !list.some((x) => x.id === S.species)) S.species = 'any';
-  const chosen = S.species === 'any' ? list[0].id : S.species;
+  const sideSub = chosenSide?.cond
+    ? `${chosenSide.cond.shelter.label} — ${sideReason(chosenSide.side, chosenSide.cond, wx)}`
+    : 'no forecast yet';
 
-  const top4 = list.slice(0, 4);
-  const maxScore = Math.max(...top4.map((x) => x.score), 0.001);
-  $('speciesList').innerHTML = top4.map((x) => {
-    const on = x.id === chosen;
-    const t0 = x.pick.positives[0];
-    // Bar length is the score relative to the best on this side — comparison
-    // you can see rather than three numbers you have to hold in your head.
-    const pct = Math.max(8, Math.round((x.score / maxScore) * 100));
-    return `<button class="tgtRow ${on ? 'on' : ''}" data-sp="${x.id}" aria-pressed="${on}">
-      <span class="barBg" style="width:${pct}%"></span>
-      <span class="nm">${x.name}<span class="rs">best around ${clock(x.at)}${
-        t0 ? ' · ' + reasonText(t0, tideAt(x.spot.coast, x.at).features, weatherAt(S.wx, x.at)).toLowerCase() : ''}</span></span>
-      <span class="sc">${outOfTen(x.score).toFixed(1)}</span>
-    </button>`;
-  }).join('');
+  const html = `
+    <div class="now">${nowLine}</div>
 
-  $('speciesList').onclick = (e) => {
-    const b = e.target.closest('[data-sp]'); if (!b) return;
-    S.species = b.dataset.sp;
-    S.selectedSpotId = null;
-    renderPlan();
-  };
-
-  return list;
-}
-
-/* ---- the answer: plain language, before any chart ---- */
-
-/**
- * Verdict.
- *
- * The score alone never answered "should I go" because it has no reference.
- * Comparing today's peak against the week's gives it one, and that comparison
- * is the thing worth saying out loud.
- */
-function verdictFor(todayPeak, weekPeaks) {
-  const best = Math.max(...weekPeaks, 0.0001);
-  const ratio = todayPeak / best;
-  if (ratio >= 0.95) return { cls: 'go', text: 'Best of the week' };
-  if (ratio >= 0.8) return { cls: 'go', text: 'Worth going' };
-  if (ratio >= 0.6) return { cls: 'ok', text: 'Fishable' };
-  return { cls: 'wait', text: 'Better days coming' };
-}
-
-function renderAnswer(t) {
-  const s = site();
-  const usable = spotsOnSide(spotsForSite(S.spots, S.siteId), S.sideId);
-  if (!usable.length) { $('answer').innerHTML = ''; return null; }
-  const curve = dayCurve(usable, S.dayStart, S.wx, S.mode, S.species, S.siteId + S.sideId);
-  const dayPeak = peakOf(curve);
-
-  if (!dayPeak || dayPeak.score <= 0) {
-    $('answer').innerHTML = `<p class="lead">Nothing scoring here today.
-      Try the other trip type, or add a spot you actually fish on the Spots tab.</p>`;
-    return null;
-  }
-
-  // Anchor the day against the week.
-  const week = weekOutlook(usable, nzMidnight(Date.now()), S.wx, S.mode, S.species, S.siteId + S.sideId);
-  const v = verdictFor(dayPeak.score, week.map((d) => d.peak));
-
-  const win = windowAround(curve, dayPeak.t);
-  const spot = usable.find((x) => x.id === dayPeak.spotId) || usable[0];
-  const bd = bearingDistance(s, spot);
-  const leave = win ? leaveTimeFor(s, spot, win.start) : null;
-  const pick = planAt([spot], dayPeak.t, S.wx, S.mode).find((r) => r.speciesId === dayPeak.speciesId);
-
-  const sameDay = S.dayStart === nzMidnight(Date.now());
-  const whenWord = sameDay ? 'today' : dayName(S.dayStart);
-
-  $('answer').innerHTML = `
-    <div class="verdict ${v.cls}">${v.text}</div>
-    <p class="lead"><span class="where">${dayPeak.spotName}</span>${
-      win ? `, between <b>${clock(win.start)}</b> and <b>${clock(win.end)}</b> ${whenWord}` : ` ${whenWord}`}.</p>
-    <div class="facts">
-      ${leave ? `<div class="fact">Leave <b>${clock(leave.time)}</b></div>` : ''}
-      <div class="fact"><b>${bd.nm.toFixed(1)} nm</b> ${bd.compass}</div>
-      ${pick ? `<div class="fact">Fish <b>${pick.depthRangeM[0]}–${pick.depthRangeM[1]} m</b></div>` : ''}
-      ${pick ? `<div class="fact">${pick.suggestedMethods[0]}</div>` : ''}
-      <div class="fact"><b>${outOfTen(dayPeak.score).toFixed(1)}</b>/10</div>
+    <div class="link done">
+      <span class="n">1</span>
+      <button class="chg" data-open="sides">change</button>
+      <span class="k">Fish the</span>
+      <span class="v">${chosenSide ? chosenSide.side.name : '—'}</span>
+      <span class="sub">${sideSub}</span>
     </div>
-    ${pick && pick.positives.length ? `<div class="why" style="margin-top:12px">
-      ${pick.positives.slice(0, 2).map((d) => `<div class="plus"><span class="m">+</span><span>${
-        reasonText(d, tideAt(spot.coast, dayPeak.t).features, weatherAt(S.wx, dayPeak.t))}</span></div>`).join('')}
-      ${pick.negatives.slice(0, 1).map((d) => `<div class="minus"><span class="m">&minus;</span><span>${
-        reasonText(d, tideAt(spot.coast, dayPeak.t).features, weatherAt(S.wx, dayPeak.t))}</span></div>`).join('')}
-    </div>` : ''}`;
 
-  return { spot, dayPeak, win };
+    <div class="link ${target ? 'done' : ''}">
+      <span class="n">2</span>
+      ${species.length > 1 ? '<button class="chg" data-open="species">change</button>' : ''}
+      <span class="k">Target</span>
+      <span class="v">${target ? target.name : 'nothing scoring here'}</span>
+      <span class="sub">${target ? targetReason(target) : 'add a spot on this side to see options'}</span>
+    </div>
+
+    <div class="link final ${spot ? 'done' : ''}">
+      <span class="n">3</span>
+      <span class="k">Go to</span>
+      <span class="v"><em>${spot ? spot.name : '—'}</em></span>
+      ${win ? `<span class="when">${clock(win.start)} – ${clock(win.end)}</span>` : ''}
+      <span class="go">${[
+        leave ? `leave ${clock(leave.time)}` : null,
+        bd ? `${bd.nm.toFixed(1)} nm ${bd.compass}` : null,
+        pick ? `${pick.depthRangeM[0]}–${pick.depthRangeM[1]} m` : null,
+        pick ? pick.suggestedMethods[0] : null,
+      ].filter(Boolean).join(' · ')}</span>
+    </div>`;
+
+  $('chain').innerHTML = html;
+  $('chain').onclick = (e) => {
+    const b = e.target.closest('[data-open]'); if (!b) return;
+    openDrawer(b.dataset.open);
+  };
+
+  return { ranked, species, target, spot, win, pick, peak, wx };
 }
 
-/* ---- the map ---- */
-
-
-
-/* ---- the day scrubber: direct manipulation beats discrete chips ---- */
-
-const SCRUB_W = 360, SCRUB_H = 150, SCRUB_PAD = 4;
-
-function wireScrub() {
-  const svg = $('scrubSvg');
-  const posToTime = (clientX) => {
-    const r = svg.getBoundingClientRect();
-    const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
-    return S.dayStart + f * 86_400_000;
-  };
-  const move = (e) => {
-    if (!S.dragging) return;
-    const x = e.touches ? e.touches[0].clientX : e.clientX;
-    S.at = posToTime(x);
-    drawScrub();          // cheap: redraw only the marker layer
-    updateScrubHead();
-    e.preventDefault();
-  };
-  const up = () => { if (!S.dragging) return; S.dragging = false; renderPlan(); };
-
-  const down = (e) => {
-    S.dragging = true;
-    const x = e.touches ? e.touches[0].clientX : e.clientX;
-    S.at = posToTime(x); drawScrub(); updateScrubHead();
-  };
-  svg.addEventListener('mousedown', down);
-  svg.addEventListener('touchstart', down, { passive: true });
-  window.addEventListener('mousemove', move);
-  window.addEventListener('touchmove', move, { passive: false });
-  window.addEventListener('mouseup', up);
-  window.addEventListener('touchend', up);
-
-  // Keyboard: 15-minute steps, so the control is usable without a pointer.
-  svg.addEventListener('keydown', (e) => {
-    const d = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -4, ArrowUp: 4 }[e.key];
-    if (!d) return;
-    S.at = Math.min(S.dayStart + 86_400_000, Math.max(S.dayStart, S.at + d * 15 * 60_000));
-    renderPlan(); e.preventDefault();
-  });
-}
-
+/** The day's score curve for the chosen side and species. */
 function currentCurve() {
   const onSide = spotsOnSide(spotsForSite(S.spots, S.siteId), S.sideId);
   return dayCurve(onSide.length ? onSide : spotsForSite(S.spots, S.siteId),
     S.dayStart, S.wx, S.mode, S.species, S.siteId + S.sideId);
 }
 
-function updateScrubHead() {
-  const curve = currentCurve();
-  $('scrubTime').textContent = clock(S.at);
-  $('scrubDay').textContent = dayName(S.at);
-  const v = outOfTen(scoreAt(curve, S.at));
-  $('scrubScore').innerHTML = `${v.toFixed(1)}<small>/10</small>`;
-}
-
-/**
- * Draw the day: night shading, the fishing-score curve, the tide beneath it,
- * the window shaded, and the scrub marker.
- *
- * Night shading is the detail that makes it readable at a glance — you can see
- * the dawn window sitting on the light transition rather than having to work
- * out where sunrise falls.
- */
-function drawScrub() {
-  const svg = $('scrubSvg');
-  const curve = currentCurve();
-  const s = site();
-  const X = (t) => SCRUB_PAD + ((t - S.dayStart) / 86_400_000) * (SCRUB_W - SCRUB_PAD * 2);
-
-  // score band occupies the top, tide a strip beneath it
-  const SY0 = 8, SY1 = 96, TY0 = 104, TY1 = 132;
-  const peak = peakOf(curve);
-  const maxScore = Math.max(0.12, peak ? peak.score : 0.12);
-  const sy = (v) => SY1 - (v / maxScore) * (SY1 - SY0);
-
-  const scorePath = curve.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${sy(p.score).toFixed(1)}`).join('');
-  const scoreArea = `${scorePath}L${X(curve[curve.length - 1].t).toFixed(1)},${SY1}L${X(curve[0].t).toFixed(1)},${SY1}Z`;
-
-  const tide = tideCurve(S.species === 'any' ? 'east' : (bestSpotCoast() || 'east'), S.dayStart);
-  let tidePath = '';
-  if (tide.length) {
-    const hs = tide.map((p) => p.h), lo = Math.min(...hs), hi = Math.max(...hs);
-    const ty = (h) => TY1 - ((h - lo) / (hi - lo || 1)) * (TY1 - TY0);
-    tidePath = tide.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${ty(p.h).toFixed(1)}`).join('');
-  }
-
-  // night bands from real solar altitude
-  let night = '';
-  let runStart = null;
-  for (let t = S.dayStart; t <= S.dayStart + 86_400_000; t += 20 * 60_000) {
-    const dark = lightFeaturesAt(t, s.lat, s.lon).sunAltitude < -6;
-    if (dark && runStart === null) runStart = t;
-    if ((!dark || t >= S.dayStart + 86_400_000) && runStart !== null) {
-      night += `<rect x="${X(runStart).toFixed(1)}" y="${SY0}" width="${Math.max(1, X(t) - X(runStart)).toFixed(1)}" height="${TY1 - SY0}" fill="#000" opacity=".22"/>`;
-      runStart = null;
+/** Best achievable score per species on a side, across the whole day. */
+function bestSpeciesOnSide(onSide) {
+  if (!onSide.length) return [];
+  const per = new Map();
+  for (let hr = 0; hr <= 24; hr++) {
+    const at = S.dayStart + hr * 3_600_000;
+    for (const r of planAt(onSide, at, S.wx, S.mode)) {
+      const cur = per.get(r.speciesId);
+      if (!cur || r.score > cur.score) {
+        per.set(r.speciesId, { score: r.score, at, name: r.speciesName, spot: r.spot, pick: r });
+      }
     }
   }
-
-  const win = windowAround(curve, S.at);
-  const band = win
-    ? `<rect x="${X(win.start).toFixed(1)}" y="${SY0}" width="${Math.max(2, X(win.end) - X(win.start)).toFixed(1)}"
-         height="${SY1 - SY0}" fill="var(--buff)" opacity=".22"/>` : '';
-
-  const nowX = X(Math.min(Math.max(Date.now(), S.dayStart), S.dayStart + 86_400_000));
-  const showNow = Date.now() >= S.dayStart && Date.now() <= S.dayStart + 86_400_000;
-  const atX = X(S.at);
-
-  const ticks = [0, 6, 12, 18, 24].map((h) => {
-    const t = S.dayStart + h * 3_600_000;
-    return `<text x="${X(t).toFixed(1)}" y="147" fill="var(--dim)" font-size="9" font-family="ui-monospace,monospace"
-      text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}">${String(h % 24).padStart(2, '0')}</text>`;
-  }).join('');
-
-  svg.innerHTML = `
-    ${night}${band}
-    <path d="${scoreArea}" fill="var(--buff)" opacity=".13"/>
-    <path d="${scorePath}" fill="none" stroke="var(--buff)" stroke-width="2" stroke-linejoin="round"/>
-    ${tidePath ? `<path d="${tidePath}" fill="none" stroke="var(--dim)" stroke-width="1.25" opacity=".85"/>` : ''}
-    ${showNow ? `<line x1="${nowX.toFixed(1)}" y1="${SY0}" x2="${nowX.toFixed(1)}" y2="${TY1}"
-        stroke="var(--caution)" stroke-width="1" stroke-dasharray="2 3" opacity=".8"/>` : ''}
-    <line x1="${atX.toFixed(1)}" y1="${SY0 - 4}" x2="${atX.toFixed(1)}" y2="${TY1 + 2}" stroke="var(--paper)" stroke-width="1.5"/>
-    <circle cx="${atX.toFixed(1)}" cy="${sy(scoreAt(curve, S.at)).toFixed(1)}" r="5" fill="var(--paper)"/>
-    ${ticks}`;
+  return [...per.entries()].map(([id, v]) => ({ id, ...v })).sort((a, b) => b.score - a.score);
 }
 
-function bestSpotCoast() {
-  const c = currentCurve();
-  const p = peakOf(c);
-  if (!p?.spotId) return null;
-  return (S.spots.find((x) => x.id === p.spotId) || {}).coast;
+function targetReason(x) {
+  const bits = [`best around ${clock(x.at)}`];
+  const t0 = x.pick.positives[0];
+  if (t0) bits.push(reasonText(t0, tideAt(x.spot.coast, x.at).features, weatherAt(S.wx, x.at)).toLowerCase());
+  return bits.join(' · ');
 }
 
-/** Seven days at a glance — this is what gives the score a reference point. */
-function drawWeek() {
-  const first = nzMidnight(Date.now());
-  const week = weekOutlook(spotsForSite(S.spots, S.siteId), first, S.wx, S.mode, S.species, S.siteId);
-  const best = Math.max(...week.map((d) => d.peak), 0.001);
-  $('weekStrip').innerHTML = week.map((d) => {
-    const h = Math.max(3, Math.round((d.peak / best) * 34));
-    const on = d.dayStart === S.dayStart;
-    return `<button data-day="${d.dayStart}" class="${on ? 'on' : ''} ${d.peak >= best * 0.999 ? 'best' : ''}"
-      aria-label="${dayName(d.dayStart)}, peak ${outOfTen(d.peak).toFixed(1)} out of 10">
-      <span class="d">${dayName(d.dayStart)}</span>
-      <span class="bar"><span class="fill" style="height:${h}px"></span></span>
-      <span class="v">${outOfTen(d.peak).toFixed(1)}</span></button>`;
-  }).join('');
-  $('weekStrip').onclick = (e) => {
-    const b = e.target.closest('[data-day]'); if (!b) return;
-    S.dayStart = Number(b.dataset.day);
-    const c = dayCurve(spotsForSite(S.spots, S.siteId), S.dayStart, S.wx, S.mode, S.species, S.siteId);
-    const pk = peakOf(c);
-    S.at = pk ? pk.t : S.dayStart + 6 * 3_600_000;   // land on the day's best
-    renderPlan();
-  };
+/* ---- the drawer: everything that is not the answer ---- */
+
+function openDrawer(which) {
+  if (S.drawer === which) { S.drawer = null; $('drawer').hidden = true; syncMoreBar(); return; }
+  S.drawer = which;
+  $('drawer').hidden = false;
+  syncMoreBar();
+  renderDrawer();
+}
+
+function syncMoreBar() {
+  for (const [id, key] of [['whyBtn', 'why'], ['altBtn', 'alts'], ['planBtn', 'plan']]) {
+    $(id).classList.toggle('on', S.drawer === key);
+  }
+}
+
+function renderDrawer() {
+  const t = selectedTime();
+  const d = $('drawer');
+  const wx = weatherAt(S.wx, t);
+
+  if (S.drawer === 'sides') {
+    const ranked = rankSides(wx);
+    d.innerHTML = ranked.map(({ side, cond }) => `
+      <button class="opt ${side.id === S.sideId ? 'on' : ''}" data-side="${side.id}">
+        <span><span class="a">${side.name}</span><span class="b">${sideReason(side, cond, wx)}</span></span>
+        <span class="c">${cond ? cond.combinedSeaM.toFixed(1) + 'm' : '—'}</span></button>`).join('');
+    d.onclick = (e) => {
+      const b = e.target.closest('[data-side]'); if (!b) return;
+      S.sideId = b.dataset.side; S.autoSide = false; S.species = 'any';
+      S.drawer = null; $('drawer').hidden = true; renderPlan();
+    };
+    return;
+  }
+
+  if (S.drawer === 'species') {
+    const list = bestSpeciesOnSide(spotsOnSide(spotsForSite(S.spots, S.siteId), S.sideId));
+    d.innerHTML = list.map((x) => `
+      <button class="opt ${x.id === S.species ? 'on' : ''}" data-sp="${x.id}">
+        <span><span class="a">${x.name}</span><span class="b">${targetReason(x)}</span></span>
+        <span class="c">${outOfTen(x.score).toFixed(1)}</span></button>`).join('');
+    d.onclick = (e) => {
+      const b = e.target.closest('[data-sp]'); if (!b) return;
+      S.species = b.dataset.sp; S.drawer = null; $('drawer').hidden = true; renderPlan();
+    };
+    return;
+  }
+
+  if (S.drawer === 'why') {
+    const c = renderChain(t);
+    if (!c.pick) { d.innerHTML = '<p class="note">Nothing to explain yet.</p>'; return; }
+    const tide = tideAt(c.spot.coast, c.peak.t).features;
+    d.innerHTML = `<div class="why">
+      ${c.pick.positives.slice(0, 4).map((x) => `<div class="plus"><span class="m">+</span><span>${reasonText(x, tide, c.wx)}</span></div>`).join('')}
+      ${c.pick.negatives.slice(0, 3).map((x) => `<div class="minus"><span class="m">&minus;</span><span>${reasonText(x, tide, c.wx)}</span></div>`).join('')}
+      </div>
+      <p class="note" style="margin-top:12px">Scored ${outOfTen(c.peak.score).toFixed(1)}/10 ·
+      confidence ${c.pick.confidence}. Every weight here is still an estimate — it gets better once you have logged a season.</p>`;
+    d.onclick = null;
+    return;
+  }
+
+  if (S.drawer === 'alts') {
+    const onSide = spotsOnSide(spotsForSite(S.spots, S.siteId), S.sideId);
+    const rows = planAt(onSide, t, S.wx, S.mode)
+      .filter((r) => S.species === 'any' || r.speciesId === S.species).slice(0, 6);
+    d.innerHTML = rows.length ? rows.map((r) => {
+      const w = windowAround(dayCurve([r.spot], S.dayStart, S.wx, S.mode, r.speciesId, S.siteId + r.spot.id), t);
+      return `<button class="opt" data-spot="${r.spot.id}">
+        <span><span class="a">${r.speciesName} · ${r.spotName}</span>
+        <span class="b">${w ? clock(w.start) + '–' + clock(w.end) : 'no clear window'} · ${r.depthRangeM[0]}–${r.depthRangeM[1]} m</span></span>
+        <span class="c">${outOfTen(r.score).toFixed(1)}</span></button>`;
+    }).join('') : '<p class="note">No other options on this side.</p>';
+    d.onclick = null;
+    return;
+  }
+
+  if (S.drawer === 'plan') {
+    const onSide = spotsOnSide(spotsForSite(S.spots, S.siteId), S.sideId);
+    const week = weekOutlook(onSide.length ? onSide : spotsForSite(S.spots, S.siteId),
+      nzMidnight(Date.now()), S.wx, S.mode, S.species, S.siteId + S.sideId);
+    const best = Math.max(...week.map((x) => x.peak), 0.001);
+    d.innerHTML = week.map((x) => `
+      <button class="opt ${x.dayStart === S.dayStart ? 'on' : ''}" data-day="${x.dayStart}">
+        <span><span class="a">${new Date(x.dayStart).toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'short', timeZone: NZ })}</span>
+        <span class="b">${x.peak > 0 ? `best ${clock(x.at)} · ${x.speciesName ?? ''} ${x.spotName ?? ''}` : 'nothing scoring'}</span></span>
+        <span class="c">${outOfTen(x.peak).toFixed(1)}</span></button>`).join('');
+    d.onclick = (e) => {
+      const b = e.target.closest('[data-day]'); if (!b) return;
+      S.dayStart = Number(b.dataset.day);
+      const c = currentCurve(); const pk = peakOf(c);
+      S.at = pk ? pk.t : S.dayStart + 6 * 3_600_000;
+      S.drawer = null; $('drawer').hidden = true; renderPlan();
+    };
+  }
 }
 
 function renderPlan() {
   if (S.dayStart == null) S.dayStart = nzMidnight(Date.now());
   const t = selectedTime();
-  const s = site();
-  const usable = spotsForSite(S.spots, S.siteId);
-  const all = planAt(usable, t, S.wx, S.mode);
-
   $('hdrWhen').innerHTML = `${dayName(t)} <b>${clock(t)}</b> NZ`;
 
-  renderSides(t);
-  renderSpeciesStep(t);
-  const answer = renderAnswer(t);
-
-  if (S.showDetail) {
-    drawScrub();
-    updateScrubHead();
-    if (!S.dragging) requestAnimationFrame(() => { try { drawWeek(); } catch {} });
-  }
-
-  // Filter to the species you asked for. 'any' keeps the best pairing per spot.
-  let rows;
-  if (S.species === 'any') {
-    const seen = new Set();
-    rows = all.filter((r) => (seen.has(r.spot.id) ? false : seen.add(r.spot.id)));
-  } else {
-    rows = all.filter((r) => r.speciesId === S.species);
-  }
-  rows = rows.slice(0, 6);
-
-  if (!rows.length) {
-    const name = S.species === 'any' ? 'anything' : speciesName(S.species);
-    $('resultsWrap').innerHTML = `<div class="card"><p class="note">
-      No ${name} scoring here at this time — out of season, wrong water temperature,
-      or no spot in the right depth. Try another time or the other trip type.</p></div>`;
-    return;
-  }
-
-  $('resultsWrap').innerHTML = rows.map((r, i) => {
-    const win = windowFor(r.spot, r.speciesId, t, S.wx, S.mode);
-    const leave = win ? leaveTimeFor(s, r.spot, win.start) : null;
-    const tide = tideAt(r.spot.coast, t).features;
-    const wx = weatherAt(S.wx, t);
-    const est = r.spot.provisional ? ' <span class="tag est">est</span>' : '';
-    const why = [
-      ...r.positives.slice(0, 3).map((d) => `<div class="plus"><span class="m">+</span><span>${reasonText(d, tide, wx)}</span></div>`),
-      ...r.negatives.slice(0, 2).map((d) => `<div class="minus"><span class="m">&minus;</span><span>${reasonText(d, tide, wx)}</span></div>`),
-    ].join('');
-    return `<div class="res" data-i="${i}" aria-expanded="${i === 0}" tabindex="0" role="button">
-      <div class="head">
-        <div>
-          ${S.species === 'any' ? `<div class="sp">${r.speciesName}</div>` : ''}
-          <div class="place">${r.spotName}${est}</div>
-        </div>
-        <div class="val">${outOfTen(r.score).toFixed(1)}</div>
-      </div>
-      <div class="meta">
-        <span>${win ? `${clock(win.start)}–${clock(win.end)}` : 'no clear window'}</span>
-        <span>${r.depthRangeM[0]}–${r.depthRangeM[1]} m</span>
-      </div>
-      <div class="body">
-        <div class="spec" style="margin:12px 0 6px">
-          <div><span>Leave</span> ${leave ? clock(leave.time) : '—'}</div>
-          <div><span>Run</span> ${leave ? leave.nm.toFixed(1) + ' nm' : '—'}</div>
-          <div><span>Method</span> ${r.suggestedMethods[0]}</div>
-        </div>
-        ${i === 0 ? `<div class="curveKey"><span>Tide — ${tideAt(r.spot.coast, t).port.name}</span><span>window shaded</span></div>
-          ${tideCurveSvg(r.spot.coast, nzMidnight(t), win, Date.now())}` : ''}
-        <div class="why">${why}</div>
-      </div>
-      <div class="chev">${i === 0 ? '' : 'tap for detail'}</div>
-    </div>`;
-  }).join('');
-
-  $('resultsWrap').onclick = (e) => {
-    const row = e.target.closest('.res'); if (!row) return;
-    const open = row.getAttribute('aria-expanded') === 'true';
-    row.setAttribute('aria-expanded', String(!open));
-    row.querySelector('.chev').textContent = open ? 'tap for detail' : '';
-  };
+  renderChain(t);
+  if (S.drawer) renderDrawer();
 
   const m = S.wxMeta;
   $('wxNote').innerHTML = !m || !m.data
-    ? `<span class="caution">No weather yet — tide and light only. Tap refresh while you have signal.</span>`
-    : `${m.stale ? '<span class="caution">Cached forecast</span>' : 'Forecast'} ${clock(m.fetchedAt)} · NZ time · ranking, not a probability`;
+    ? `<span class="caution">No weather — tap refresh while you have signal.</span>`
+    : `${m.stale ? 'Cached' : 'Forecast'} ${clock(m.fetchedAt)} NZ · <button id="refreshWx"
+        style="padding:4px 10px;font:400 11px var(--mono);border-radius:12px">refresh</button>`;
+  const rb = document.getElementById('refreshWx');
+  if (rb) rb.onclick = async () => { flash('Fetching…'); await refreshWeather(true); renderPlan(); };
 }
 
 const speciesName = (id) => (SPECIES.find((x) => x.id === id) || {}).name || id;
