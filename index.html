@@ -79,6 +79,18 @@ header .when b{color:var(--buff);font-weight:400}
 .legend{display:flex;justify-content:center;gap:14px;font:400 10px var(--mono);color:var(--dim);margin:2px 0 8px}
 .legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
 
+/* ---- ground: found structure ---- */
+.gRow{display:flex;align-items:flex-start;gap:13px;padding:15px 0;border-bottom:1px solid var(--line);width:100%;
+  background:none;border-left:0;border-right:0;border-top:0;text-align:left}
+.gRow .glyph{width:30px;flex:none;padding-top:2px}
+.gRow .a{font:600 16px/1.2 var(--sans)}
+.gRow .b{display:block;font:400 12.5px/1.5 var(--mono);color:var(--dim);margin-top:5px}
+.gRow .c{font:400 12px/1.4 var(--mono);color:var(--buff);flex:none;text-align:right;white-space:nowrap}
+.gRow.known .a{color:var(--dim)}
+.gTag{font:600 9px/1 var(--sans);letter-spacing:.12em;text-transform:uppercase;
+  border:1px solid var(--line);border-radius:9px;padding:3px 7px;margin-left:7px;color:var(--dim)}
+.gBar{height:3px;background:var(--buff);border-radius:2px;margin-top:8px;opacity:.55}
+
 /* ---- conditions dashboard ---- */
 .nowBar{display:flex;flex-wrap:wrap;gap:0 22px;padding:16px 0 14px;border-bottom:1px solid var(--line)}
 .nowBar div{display:flex;flex-direction:column;gap:3px}
@@ -313,6 +325,25 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
 </section>
 
 <!-- ===================== SPOTS ===================== -->
+<section id="tabGround" hidden>
+  <p class="note" id="groundIntro"></p>
+  <div id="groundSetup"></div>
+  <div class="controls" id="groundFilters" hidden>
+    <select id="gSide" aria-label="Coast">
+      <option value="">Any coast</option><option value="east">East</option>
+      <option value="west">West</option><option value="north">North</option><option value="south">South</option>
+    </select>
+    <select id="gDepth" aria-label="Depth band">
+      <option value="0,60">Under 60 m</option>
+      <option value="0,40">Under 40 m</option>
+      <option value="40,120">40–120 m</option>
+      <option value="120,400">Deep, 120 m+</option>
+      <option value="0,400">Any depth</option>
+    </select>
+  </div>
+  <div id="groundList"></div>
+</section>
+
 <section id="tabSpots" hidden>
   <p class="note">Named areas are real. Their depth and bottom are <span class="caution">estimates</span> —
   correct them and the recommendations sharpen straight away. You know these places; the app doesn't.</p>
@@ -368,6 +399,7 @@ nav button.on{color:var(--buff);box-shadow:inset 0 2px 0 var(--buff)}
 
 <nav>
   <button data-tab="Plan" class="on">Plan</button>
+  <button data-tab="Ground">Ground</button>
   <button data-tab="Log">Log</button>
   <button data-tab="Spots">Spots</button>
 </nav>

@@ -5,7 +5,7 @@
  * here — weather caching lives in IndexedDB where it carries a timestamp and
  * can be reported as stale, rather than silently serving old data.
  */
-const CACHE = 'aotea-v16';
+const CACHE = 'aotea-v17';
 const ASSETS = [
   './', './index.html', './app.js', './db.js', './weather.js', './spots.js',
   './planner.js', './outlook.js', './map.js', './sides.js', './manifest.json', './icon.svg',

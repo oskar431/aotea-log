@@ -9,7 +9,7 @@
  */
 
 import {
-  allSessions, catchesFor, exportAll, getMeta, importAll,
+  allCatches, allSessions, catchesFor, exportAll, getMeta, importAll,
   putCatch, putSession, setMeta,
 } from './db.js';
 import {
@@ -23,6 +23,9 @@ import {
   tideAt, tideCurve, windowFor,
 } from './planner.js';
 import { conditionsWindow, dayStrip, inSeason, snapshot, tidesForDay } from './conditions.js';
+import {
+  FEATURE_LABEL, describeFeature, hasStructureCache, scanStructure, shortlist,
+} from './structure.js';
 import { describeWeather, getForecast, weatherAt } from './weather.js';
 import {
   SEABED_TYPES, confirmSpot, deleteSpot, loadSpots, newSpot, originLabel, upsertSpot,
@@ -213,12 +216,14 @@ function selectedTime() {
 
 function render() {
   $('tabPlan').hidden = S.tab !== 'Plan';
+  $('tabGround').hidden = S.tab !== 'Ground';
   $('tabLog').hidden = S.tab !== 'Log';
   $('tabSpots').hidden = S.tab !== 'Spots';
-  $('hdrPlace').textContent = { Plan: 'Aotea', Log: 'Logbook', Spots: 'Spots' }[S.tab];
+  $('hdrPlace').textContent = { Plan: 'Aotea', Ground: 'Ground', Log: 'Logbook', Spots: 'Spots' }[S.tab];
   if (S.tab !== 'Plan') $('hdrWhen').textContent =
     new Date().toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', timeZone: NZ });
   if (S.tab === 'Plan') renderPlan();
+  if (S.tab === 'Ground') renderGround();
   if (S.tab === 'Log') renderLog();
   if (S.tab === 'Spots') renderSpots();
 }
@@ -266,6 +271,114 @@ function tideCurveSvg(coast, dayStart, win, nowT) {
     <path d="${d}" fill="none" stroke="var(--buff)" stroke-width="1.75" stroke-linejoin="round"/>
     ${nowLine}${ticks}
   </svg>`;
+}
+
+/* ---- ground: real structure, from real survey data ------------------
+   The point of this screen is the ground you have NOT fished. Everything
+   here comes from chart contours, so it finds seabed shape, not fish — a
+   shortlist worth putting the sounder over.
+   -------------------------------------------------------------------- */
+
+const GLYPH = {
+  pinnacle: '<svg width="26" height="20" viewBox="0 0 26 20"><path d="M1 18 L13 3 L25 18" fill="none" stroke="var(--buff)" stroke-width="1.6"/><circle cx="13" cy="3" r="2.2" fill="var(--buff)"/></svg>',
+  dropOff: '<svg width="26" height="20" viewBox="0 0 26 20"><path d="M1 5 L11 5 L15 17 L25 17" fill="none" stroke="var(--buff)" stroke-width="1.6"/></svg>',
+  reefEdge: '<svg width="26" height="20" viewBox="0 0 26 20"><path d="M1 6 L9 6 L14 12 L25 14" fill="none" stroke="var(--buff)" stroke-width="1.6"/></svg>',
+  brokenGround: '<svg width="26" height="20" viewBox="0 0 26 20"><path d="M1 15 L5 9 L9 14 L13 7 L17 13 L21 8 L25 14" fill="none" stroke="var(--buff)" stroke-width="1.5"/></svg>',
+};
+
+/** Places you have already worked — saved spots plus logged catch positions. */
+async function knownPoints() {
+  const pts = S.spots.map((s) => ({ lat: s.lat, lon: s.lon }));
+  try {
+    for (const c of (await allCatches()) || []) {
+      if (c.position?.lat) pts.push({ lat: c.position.lat, lon: c.position.lon });
+    }
+  } catch {}
+  return pts;
+}
+
+async function renderGround() {
+  if (!S.features) {
+    const cached = await hasStructureCache();
+    $('groundIntro').innerHTML = cached
+      ? 'Loading…'
+      : `Reads the real seabed across everything in range and lists the ground worth
+         sounding — especially ground you have never fished. One scan, then it works offline.
+         <br><span style="opacity:.7">Finds structure, not fish. Some of it will be dead.</span>`;
+    $('groundSetup').innerHTML = cached ? '' :
+      `<button id="scanBtn" class="big primary" style="margin-top:14px">Scan the seabed</button>`;
+    const b = document.getElementById('scanBtn');
+    if (b) b.onclick = doScan;
+    if (cached) { S.features = await scanStructure(); renderGround(); }
+    return;
+  }
+
+  $('groundSetup').innerHTML = '';
+  $('groundFilters').hidden = false;
+  $('gSide').value = S.gSide;
+  $('gDepth').value = S.gDepth;
+  $('gSide').onchange = (e) => { S.gSide = e.target.value; renderGround(); };
+  $('gDepth').onchange = (e) => { S.gDepth = e.target.value; renderGround(); };
+
+  const [minD, maxD] = S.gDepth.split(',').map(Number);
+  const known = await knownPoints();
+  const list = shortlist(S.features, {
+    site: site(), sideId: S.gSide || null, minDepthM: minD, maxDepthM: maxD,
+    knownPoints: known, hideFished: false, maxNm: 22, limit: 14,
+  });
+
+  $('groundIntro').innerHTML =
+    `${S.features.length} features found from chart contours. Showing the best
+     ${list.length} within 22 nm of ${site().name}.
+     <br><span style="opacity:.7">Shape of the seabed, not fish. A shortlist worth sounding.</span>`;
+
+  $('groundList').innerHTML = list.length ? list.map((f) => `
+    <button class="gRow ${f.fished ? 'known' : ''}" data-lat="${f.lat}" data-lon="${f.lon}"
+        data-type="${f.type}" data-depth="${f.depthM}">
+      <span class="glyph">${GLYPH[f.type] ?? ''}</span>
+      <span style="flex:1">
+        <span class="a">${FEATURE_LABEL[f.type]}${f.fished ? '<span class="gTag">fished</span>' : ''}</span>
+        <span class="b">${describeFeature(f)}</span>
+        <span class="gBar" style="width:${Math.round(f.score * 100)}%"></span>
+      </span>
+      <span class="c">${f.nm.toFixed(1)} nm<br>${String(f.bearing).padStart(3, '0')}°<br>
+        <span style="color:var(--dim)">${f.side}</span></span>
+    </button>`).join('')
+    : '<p class="note">Nothing matching those filters within range.</p>';
+
+  $('groundList').onclick = (e) => {
+    const b = e.target.closest('[data-lat]'); if (!b) return;
+    openSpot(newSpot({
+      name: `${FEATURE_LABEL[b.dataset.type]} ${b.dataset.depth}m`,
+      lat: Number(b.dataset.lat), lon: Number(b.dataset.lon),
+      depthM: Number(b.dataset.depth),
+      coast: S.gSide || 'east',
+    }));
+  };
+}
+
+async function doScan() {
+  if (S.scanning) return;
+  S.scanning = true;
+  $('groundSetup').innerHTML = '<p class="note">Reading contours…</p>';
+  try {
+    S.features = await scanStructure({
+      onProgress: (done, total) => {
+        $('groundSetup').innerHTML =
+          `<p class="note">Analysing seabed… ${Math.round((done / total) * 100)}%</p>`;
+      },
+    });
+    S.scanning = false;
+    renderGround();
+    flash(`${S.features.length} features found`);
+  } catch (err) {
+    S.scanning = false;
+    $('groundSetup').innerHTML =
+      `<p class="note caution">Couldn't read the chart data (${err.message}).
+       Needs signal for the first scan.</p>
+       <button id="scanBtn" class="big" style="margin-top:12px">Try again</button>`;
+    const b = document.getElementById('scanBtn'); if (b) b.onclick = doScan;
+  }
 }
 
 /* ---- conditions dashboard ------------------------------------------
